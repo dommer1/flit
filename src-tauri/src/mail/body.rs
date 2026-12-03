@@ -9,7 +9,7 @@ use tauri::{AppHandle, Emitter};
 use crate::clock::now_epoch;
 use crate::error::AppError;
 use crate::models::{
-    AuthResults, Invite, MessageBody, MessageQuote, MessagesChanged, RemoteImagePolicy,
+    AuthResults, Invite, InviteRsvp, MessageBody, MessageQuote, MessagesChanged, RemoteImagePolicy,
 };
 use crate::state::AppState;
 use crate::timing;
@@ -55,8 +55,22 @@ pub async fn get_message_body(
 /// The invite of a message whose body is cached (the calendar part is
 /// written with the body).
 async fn invite_of(pool: &sqlx::SqlitePool, message_id: i64) -> Result<Option<Invite>, AppError> {
-    let ics = storage::messages::calendar(pool, message_id).await?;
-    Ok(ics.as_deref().and_then(mail::invite::parse))
+    let Some(ics) = storage::messages::calendar(pool, message_id).await? else {
+        return Ok(None);
+    };
+    let Some(mut invite) = mail::invite::parse(&ics) else {
+        return Ok(None);
+    };
+    let account_id = storage::messages::location(pool, message_id)
+        .await?
+        .account_id;
+    let own = storage::accounts::identities(pool, account_id).await?;
+    if let Some(asked) = mail::rsvp::target(&ics, &own) {
+        invite.rsvp = Some(InviteRsvp {
+            response: storage::invites::response(pool, account_id, &asked).await?,
+        });
+    }
+    Ok(Some(invite))
 }
 
 /// Nothing to read or look at: what Outlook sends beside an invite.
@@ -495,6 +509,7 @@ pub(crate) fn render_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::InviteResponse;
 
     #[test]
     fn a_conversation_refetches_what_is_missing_dropped_or_unscanned() {
@@ -516,6 +531,66 @@ mod tests {
         assert!(row(Some("t"), true, true));
         assert!(row(Some("t"), false, false));
         assert!(!row(Some("t"), false, true));
+    }
+
+    #[tokio::test]
+    async fn only_an_invite_to_the_accounts_own_address_asks_for_an_answer() {
+        let pool = crate::storage::test_pool().await;
+        let account = storage::accounts::insert(
+            &pool,
+            &crate::models::NewAccount {
+                name: "Me".to_string(),
+                email: "work@example.org".to_string(),
+                imap_host: "imap.example.org".to_string(),
+                imap_port: 993,
+                smtp_host: "smtp.example.org".to_string(),
+                smtp_port: 587,
+                username: "work@example.org".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let header = storage::messages::FetchedHeader {
+            uid: 1,
+            ..Default::default()
+        };
+        storage::messages::upsert_headers(&pool, account.id, "INBOX", &[header])
+            .await
+            .unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM messages")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        // It invites me@example.org.
+        let ics = include_str!("testdata/exchange_invite.ics");
+        storage::messages::set_body(&pool, id, Some(""), None, "", &[], &[], None, Some(ics))
+            .await
+            .unwrap();
+        let rsvp_of = |pool: sqlx::SqlitePool| async move {
+            invite_of(&pool, id).await.unwrap().unwrap().rsvp
+        };
+
+        // Not an address of this account yet.
+        assert_eq!(rsvp_of(pool.clone()).await, None);
+
+        storage::aliases::add(&pool, account.id, "Me", "me@example.org")
+            .await
+            .unwrap();
+        assert_eq!(
+            rsvp_of(pool.clone()).await,
+            Some(InviteRsvp { response: None })
+        );
+
+        let asked = mail::rsvp::target(ics, &["me@example.org".to_string()]).unwrap();
+        storage::invites::remember(&pool, account.id, &asked, InviteResponse::Accepted)
+            .await
+            .unwrap();
+        assert_eq!(
+            rsvp_of(pool.clone()).await,
+            Some(InviteRsvp {
+                response: Some(InviteResponse::Accepted)
+            })
+        );
     }
 
     #[test]

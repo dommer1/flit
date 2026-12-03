@@ -384,6 +384,8 @@ export interface Invite {
   organizer: InvitePerson | null;
   /** The people invited; in a reply, the one who answers. */
   attendees: InvitePerson[];
+  /** Set when this account was asked for an answer and can send one. */
+  rsvp: InviteRsvp | null;
 }
 
 export type InviteTime =
@@ -398,6 +400,14 @@ export type InviteTime =
       end: string | null;
       zone: string | null;
     };
+
+/** The user's side of an invite they can answer. */
+export interface InviteRsvp {
+  /** The answer already sent from Flit. */
+  response: InviteResponse | null;
+}
+
+export type InviteResponse = Exclude<InviteStatus, "needsAction">;
 
 export interface InviteLink {
   url: string;

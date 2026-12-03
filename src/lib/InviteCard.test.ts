@@ -28,6 +28,7 @@ const invite: Invite = {
     person("Jana", "jana@example.com", "accepted"),
     person(null, "peter@example.com"),
   ],
+  rsvp: null,
 };
 
 const card = (changes: Partial<Invite> = {}) =>

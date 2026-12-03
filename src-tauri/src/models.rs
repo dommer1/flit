@@ -875,6 +875,16 @@ pub struct Invite {
     /// The people invited; rooms and equipment are left out. In a reply,
     /// the one who answers.
     pub attendees: Vec<InvitePerson>,
+    /// Set when this account was asked for an answer and can send one.
+    pub rsvp: Option<InviteRsvp>,
+}
+
+/// The user's side of an invite they can answer.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteRsvp {
+    /// The answer already sent from Flit, if any.
+    pub response: Option<InviteResponse>,
 }
 
 /// The invite's link, with the host it really leads to.

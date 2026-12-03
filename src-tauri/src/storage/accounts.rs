@@ -64,6 +64,18 @@ pub async fn own_emails(pool: &SqlitePool) -> Result<Vec<String>, AppError> {
     Ok(emails)
 }
 
+/// The addresses one account sends as: its own and its aliases.
+pub async fn identities(pool: &SqlitePool, account_id: i64) -> Result<Vec<String>, AppError> {
+    let emails = sqlx::query_scalar(
+        "SELECT email FROM accounts WHERE id = ?1
+         UNION SELECT email FROM account_aliases WHERE account_id = ?1",
+    )
+    .bind(account_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(emails)
+}
+
 /// Record the outcome of a connection check (`None` error = healthy).
 pub async fn set_status(
     pool: &SqlitePool,

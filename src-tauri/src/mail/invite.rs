@@ -65,6 +65,8 @@ pub fn parse(ics: &str) -> Option<Invite> {
             .filter(|entry| !is_room(entry))
             .filter_map(person)
             .collect(),
+        // Who is asked depends on the account: see mail::rsvp.
+        rsvp: None,
     })
 }
 

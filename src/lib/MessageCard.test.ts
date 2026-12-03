@@ -349,6 +349,7 @@ it("shows the invite a message carries above its body", () => {
         description: null,
         organizer: null,
         attendees: [],
+        rsvp: null,
       },
     },
   });
