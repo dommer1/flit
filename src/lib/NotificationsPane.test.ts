@@ -192,21 +192,21 @@ it("account rows show the effective value when inheriting", async () => {
   // Work inherits the (off) global default; Personal overrides it.
   await waitFor(() =>
     expect(
-      screen.getByLabelText("Notifications for Work"),
+      screen.getByLabelText("Notifications for work@example.com"),
     ).not.toBeChecked(),
   );
-  expect(screen.getByLabelText("Notifications for Personal")).toBeChecked();
-  expect(screen.getByLabelText("Sound for Work")).toHaveValue("");
-  expect(screen.getByLabelText("Sound for Personal")).toHaveValue("Ping");
+  expect(screen.getByLabelText("Notifications for personal@example.com")).toBeChecked();
+  expect(screen.getByLabelText("Sound for work@example.com")).toHaveValue("");
+  expect(screen.getByLabelText("Sound for personal@example.com")).toHaveValue("Ping");
 });
 
 it("toggling an account writes an explicit override", async () => {
   render(NotificationsPane, { props: { accounts: [account(1, "Work")] } });
   await waitFor(() =>
-    expect(screen.getByLabelText("Notifications for Work")).toBeChecked(),
+    expect(screen.getByLabelText("Notifications for work@example.com")).toBeChecked(),
   );
 
-  await fireEvent.click(screen.getByLabelText("Notifications for Work"));
+  await fireEvent.click(screen.getByLabelText("Notifications for work@example.com"));
 
   await waitFor(() =>
     expect(api.setAccountNotifications).toHaveBeenCalledWith(1, false, null),
@@ -238,10 +238,10 @@ it("previews a picked per-account sound, resolving Default to the global one", a
   const accounts = [account(1, "Work", { notifySound: "Ping" })];
   render(NotificationsPane, { props: { accounts } });
   await waitFor(() =>
-    expect(screen.getByLabelText("Sound for Work")).toHaveValue("Ping"),
+    expect(screen.getByLabelText("Sound for work@example.com")).toHaveValue("Ping"),
   );
 
-  await fireEvent.change(screen.getByLabelText("Sound for Work"), {
+  await fireEvent.change(screen.getByLabelText("Sound for work@example.com"), {
     target: { value: "Purr" },
   });
   await waitFor(() =>
@@ -249,7 +249,7 @@ it("previews a picked per-account sound, resolving Default to the global one", a
   );
 
   // Default = inherit — previewing plays what the account will really use.
-  await fireEvent.change(screen.getByLabelText("Sound for Work"), {
+  await fireEvent.change(screen.getByLabelText("Sound for work@example.com"), {
     target: { value: "" },
   });
   await waitFor(() =>
@@ -261,14 +261,30 @@ it("picking Default clears an account's sound override", async () => {
   const accounts = [account(1, "Work", { notifySound: "Ping" })];
   render(NotificationsPane, { props: { accounts } });
   await waitFor(() =>
-    expect(screen.getByLabelText("Sound for Work")).toHaveValue("Ping"),
+    expect(screen.getByLabelText("Sound for work@example.com")).toHaveValue("Ping"),
   );
 
-  await fireEvent.change(screen.getByLabelText("Sound for Work"), {
+  await fireEvent.change(screen.getByLabelText("Sound for work@example.com"), {
     target: { value: "" },
   });
 
   await waitFor(() =>
     expect(api.setAccountNotifications).toHaveBeenCalledWith(1, null, null),
   );
+});
+
+it("tells accounts with the same name apart by their address", async () => {
+  const accounts = [
+    account(1, "Dominik", { email: "work@example.com" }),
+    account(2, "Dominik", { email: "home@example.com" }),
+  ];
+
+  render(NotificationsPane, { props: { accounts } });
+
+  expect(screen.getByText("work@example.com")).toBeInTheDocument();
+  expect(screen.getByText("home@example.com")).toBeInTheDocument();
+  expect(screen.queryByText("Dominik")).toBeNull();
+  expect(
+    screen.getByLabelText("Sound for home@example.com"),
+  ).toBeInTheDocument();
 });

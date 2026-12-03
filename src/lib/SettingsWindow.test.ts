@@ -451,9 +451,9 @@ it("shows per-account rows on the notifications tab", async () => {
   );
 
   expect(
-    await screen.findByLabelText("Notifications for Personal"),
+    await screen.findByLabelText("Notifications for domco@example.com"),
   ).toBeChecked();
-  expect(screen.getByLabelText("Sound for Work")).toHaveValue("");
+  expect(screen.getByLabelText("Sound for hello@vocalio.sk")).toHaveValue("");
 });
 
 it("closes the window on escape", async () => {

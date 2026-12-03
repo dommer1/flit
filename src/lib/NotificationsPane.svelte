@@ -176,10 +176,12 @@
     </p>
     {#each accounts as account (account.id)}
       <div class="account-row">
-        <span class="account-name">{account.name}</span>
+        <!-- why the address: account names repeat (every one of them can be
+             the user's own name), only the address tells them apart. -->
+        <span class="account-email" title={account.email}>{account.email}</span>
         <input
           type="checkbox"
-          aria-label="Notifications for {account.name}"
+          aria-label="Notifications for {account.email}"
           checked={account.notifyEnabled ?? settings.enabled}
           onchange={(e) =>
             void saveAccount(
@@ -189,7 +191,7 @@
             )}
         />
         <select
-          aria-label="Sound for {account.name}"
+          aria-label="Sound for {account.email}"
           value={account.notifySound ?? ""}
           onchange={(e) => {
             const pick = e.currentTarget.value;
@@ -283,8 +285,11 @@
     font-weight: 500;
   }
 
-  .account-name {
-    width: 10rem;
+  /* Takes whatever the two controls leave, so an address is cut only when it
+     really does not fit. */
+  .account-email {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
