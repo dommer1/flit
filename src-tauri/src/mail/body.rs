@@ -30,6 +30,7 @@ pub async fn get_message_body(
     storage::messages::touch_html(&state.pool, message_id, now_epoch()).await?;
 
     let redundant = quote_repeats_thread(&state.pool, message_id, loaded.text.as_deref()).await?;
+    let blank = is_blank_body(loaded.text.as_deref(), loaded.html.as_deref());
     let mut body = sanitized_body(
         &state.pool,
         loaded.html,
@@ -44,7 +45,7 @@ pub async fn get_message_body(
     // written the metadata (set_body), so one read serves cached and fresh.
     body.attachments = storage::messages::attachments(&state.pool, message_id).await?;
     body.auth = loaded.auth;
-    body.invite = invite_of(&state.pool, message_id).await?;
+    add_invite(&mut body, invite_of(&state.pool, message_id).await?, blank);
     let own = storage::accounts::own_emails(&state.pool).await?;
     body.sender_anomaly =
         storage::contacts::sender_anomaly(&state.pool, &loaded.from, &own).await?;
@@ -56,6 +57,27 @@ pub async fn get_message_body(
 async fn invite_of(pool: &sqlx::SqlitePool, message_id: i64) -> Result<Option<Invite>, AppError> {
     let ics = storage::messages::calendar(pool, message_id).await?;
     Ok(ics.as_deref().and_then(mail::invite::parse))
+}
+
+/// Nothing to read or look at: what Outlook sends beside an invite.
+fn is_blank_body(text: Option<&str>, html: Option<&str>) -> bool {
+    let blank = |text: &str| mail::parse::strip_invisible(text).trim().is_empty();
+    text.is_none_or(blank)
+        && html.is_none_or(|html| {
+            !html.to_ascii_lowercase().contains("<img")
+                && blank(&mail_parser::decoders::html::html_to_text(html))
+        })
+}
+
+/// Put the invite on a rendered body. A blank body is dropped then — the
+/// card says everything, and an empty frame below it only takes up room.
+fn add_invite(body: &mut MessageBody, invite: Option<Invite>, blank: bool) {
+    if invite.is_some() && blank {
+        body.html = None;
+        body.text = None;
+        body.quoted_text = None;
+    }
+    body.invite = invite;
 }
 
 /// Whether this message's quoted history just repeats an earlier cached
@@ -288,6 +310,7 @@ pub async fn thread_bodies(
             earlier_texts.push(body_text.clone());
         }
         let auth = parse_auth(row.auth_results.as_deref());
+        let blank = is_blank_body(row.body_text.as_deref(), row.body_html.as_deref());
         let mut body = sanitized_body(
             &state.pool,
             row.body_html,
@@ -300,7 +323,7 @@ pub async fn thread_bodies(
         .await?;
         body.attachments = storage::messages::attachments(&state.pool, header.id).await?;
         body.auth = auth;
-        body.invite = invite_of(&state.pool, header.id).await?;
+        add_invite(&mut body, invite_of(&state.pool, header.id).await?, blank);
         body.sender_anomaly =
             storage::contacts::sender_anomaly(&state.pool, &header.from, &own).await?;
         bodies.insert(header.id, body);
@@ -493,6 +516,22 @@ mod tests {
         assert!(row(Some("t"), true, true));
         assert!(row(Some("t"), false, false));
         assert!(!row(Some("t"), false, true));
+    }
+
+    #[test]
+    fn only_a_body_with_nothing_to_see_counts_as_blank() {
+        // What Outlook sends beside an invite.
+        assert!(is_blank_body(Some("\r\n"), Some("")));
+        assert!(is_blank_body(
+            None,
+            Some("<html><body>&nbsp;<br></body></html>")
+        ));
+        assert!(is_blank_body(None, None));
+
+        assert!(!is_blank_body(Some("See you there"), None));
+        // An empty text part must not hide a real HTML body.
+        assert!(!is_blank_body(Some(""), Some("<p>Agenda</p>")));
+        assert!(!is_blank_body(Some(""), Some("<IMG src=\"cid:map\">")));
     }
 
     #[test]
