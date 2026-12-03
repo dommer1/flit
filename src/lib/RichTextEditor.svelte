@@ -192,6 +192,7 @@
 
   .content {
     display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
     overflow-y: auto;
@@ -201,7 +202,9 @@
   /* :global — Tiptap renders its own .tiptap contenteditable inside. Match
      the old textarea's look so the swap is invisible. */
   .content > :global(.tiptap) {
-    flex: 1;
+    /* why grow but never shrink: the box must be as tall as its text, or the
+       bottom padding stays at the fold and drops out of the scroll. */
+    flex: 1 0 auto;
     padding: 14px 20px;
     font: inherit;
     font-size: 13px;

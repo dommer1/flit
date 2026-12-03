@@ -785,7 +785,7 @@
   {/if}
 
   {#if loaded}
-    <div class="body-area" class:with-attachments={attachments.length > 0}>
+    <div class="body-area">
       <RichTextEditor
         bind:this={editorRef}
         {initialHtml}
@@ -824,8 +824,8 @@
   {/if}
 
   {#if attachments.length > 0}
-    <!-- Floating panel pinned over the bottom of the body, so attachments
-         never push the envelope fields or the text around. -->
+    <!-- Its own strip under the body: the editor gives up the height, so the
+         panel can never cover text. -->
     <ul class="attachments" aria-label="Attachments">
       {#each attachments as attachment (attachment.path)}
         <li class="card">
@@ -889,7 +889,7 @@
 
 <style>
   .window {
-    /* why relative: the attachments card is positioned against the window. */
+    /* why relative: the send-later popover is positioned against the window. */
     position: relative;
     display: flex;
     flex-direction: column;
@@ -1168,29 +1168,26 @@
     pointer-events: none;
   }
 
-  /* Floating panel: hovers over the bottom edge of the body instead of
-     occupying a row of the envelope — the compose text flows beneath it. */
+  /* why not floating over the body: an overlay hid the last lines of a long
+     message with no way to scroll them into view. */
   .attachments {
-    position: absolute;
-    bottom: 14px;
-    left: 20px;
-    right: 20px;
+    /* why capped and shrinkable: a pile of files, or a short window, makes
+       this strip scroll instead of squeezing the message out. */
+    flex: 0 1 auto;
+    min-height: 60px;
+    max-height: 35vh;
+    overflow-y: auto;
     display: grid;
+    align-content: start;
     /* why auto-fill + minmax: ~3 cards per row at the default compose
        width, reflowing with the window; a lone card stays card-sized
        because empty tracks still occupy the row. */
     grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
     gap: 8px;
-    margin: 0;
+    margin: 0 20px 14px;
     padding: 10px;
     border: 1px solid var(--hairline);
     border-radius: 12px;
-    /* why color-mix + blur: the panel floats over the user's own text, so
-       it stays readable without fully hiding what's underneath. */
-    background: color-mix(in srgb, var(--bg-window) 82%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
     list-style: none;
   }
 
@@ -1282,7 +1279,8 @@
     display: flex;
     flex-direction: column;
     flex: 1;
-    min-height: 0;
+    /* A few lines of text stay on screen however much is attached. */
+    min-height: 110px;
   }
 
   .quote-bar {
@@ -1327,12 +1325,6 @@
   .quote-remove:hover,
   .quote-toggle:hover {
     color: var(--text-primary);
-  }
-
-  /* Keep the last lines of text visible above the floating panel — cards
-     with thumbnails are taller than the old chips. */
-  .body-area.with-attachments :global(.tiptap) {
-    padding-bottom: 140px;
   }
 
   /* Dims the whole window while the close prompt decides its fate. */
