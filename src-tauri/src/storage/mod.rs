@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod aliases;
 pub mod contacts;
+pub mod invites;
 pub mod mailboxes;
 pub mod messages;
 pub mod scheduled;
