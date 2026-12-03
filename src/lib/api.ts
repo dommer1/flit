@@ -37,6 +37,7 @@ import type {
   ScheduledMessage,
   SearchResults,
   SendEvent,
+  InviteResponse,
   ShortcutAction,
   ShortcutBinding,
   Signature,
@@ -456,7 +457,18 @@ export function queueSend(message: OutgoingMessage): Promise<void> {
   return invoke<void>("queue_send", { message });
 }
 
-/** Cancel a queued send — the draft reopens in a new compose window. */
+/**
+ * Answer the invite a message carries. It sends after the same undo window as
+ * a composed mail; the returned id is the one the send-* events carry.
+ */
+export function respondToInvite(
+  messageId: number,
+  response: InviteResponse,
+): Promise<number> {
+  return invoke<number>("respond_to_invite", { messageId, response });
+}
+
+/** Cancel a queued send — a composed draft reopens in a new compose window. */
 export function undoSend(id: number): Promise<void> {
   return invoke<void>("undo_send", { id });
 }

@@ -3,9 +3,38 @@
   // as text only (never {@html}), and the one link comes from the backend
   // already checked to be http(s) and named by its real host.
   import { formatInviteTime, inviteStart } from "./format";
-  import type { Invite, InvitePerson, InviteStatus } from "./types";
+  import { answerGiven, answerInvite } from "./inviteAnswers";
+  import type {
+    Invite,
+    InvitePerson,
+    InviteResponse,
+    InviteStatus,
+  } from "./types";
 
-  let { invite }: { invite: Invite } = $props();
+  let { invite, messageId }: { invite: Invite; messageId: number } = $props();
+
+  const CHOICES: [InviteResponse, string][] = [
+    ["accepted", "Yes"],
+    ["declined", "No"],
+    ["tentative", "Maybe"],
+  ];
+
+  let chosen = $derived(
+    answerGiven(messageId) ?? invite.rsvp?.response ?? null,
+  );
+  // why with the id: the card is reused when another message is opened.
+  let failure = $state<{ messageId: number; reason: string } | null>(null);
+
+  async function answerWith(response: InviteResponse) {
+    if (response === chosen) return;
+    const id = messageId;
+    failure = null;
+    try {
+      await answerInvite(id, response);
+    } catch (error) {
+      failure = { messageId: id, reason: String(error) };
+    }
+  }
 
   /** Longer guest lists start folded. */
   const OPEN_GUESTS = 5;
@@ -115,6 +144,30 @@
 
   {#if answer}
     <p class="answer">{answer}</p>
+  {/if}
+
+  {#if invite.rsvp && invite.organizer}
+    <div class="rsvp">
+      <span class="label">Going?</span>
+      <div class="choices">
+        {#each CHOICES as [response, label] (response)}
+          <button
+            class:chosen={chosen === response}
+            aria-pressed={chosen === response}
+            onclick={() => answerWith(response)}
+          >
+            {label}
+          </button>
+        {/each}
+      </div>
+      <!-- The address is the sender's to choose: say where mail will go. -->
+      <span class="muted">
+        Your answer is emailed to {invite.organizer.email}
+      </span>
+    </div>
+    {#if failure?.messageId === messageId}
+      <p class="failure" role="alert">Couldn't answer: {failure.reason}</p>
+    {/if}
   {/if}
 
   {#if invite.organizer}
@@ -273,6 +326,46 @@
   .answer {
     margin-top: 10px;
     font-weight: 600;
+  }
+
+  .rsvp {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .choices {
+    display: flex;
+    gap: 6px;
+  }
+
+  .choices button {
+    min-width: 62px;
+    padding: 3px 12px;
+    border: 1px solid var(--card-border-strong);
+    border-radius: 6px;
+    background: var(--bg-card);
+    font: inherit;
+    font-weight: 600;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+
+  .choices button:hover {
+    background: var(--bg-hover);
+  }
+
+  .choices button.chosen {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .failure {
+    margin-top: 6px;
+    color: var(--danger);
   }
 
   .row {

@@ -500,7 +500,7 @@
         <p class="translated-subject">{translation.body.subject}</p>
       {/if}
       {#if shown?.invite}
-        <InviteCard invite={shown.invite} />
+        <InviteCard invite={shown.invite} messageId={message.id} />
       {/if}
       {#if shown && shown.attachments.length > 0}
         <div class="atts-label">
