@@ -169,10 +169,7 @@ fn calendar_part(message: &Message) -> Option<String> {
         .find(|part| is(part, "text", "calendar"))
         .or_else(|| {
             message.attachments().find(|part| {
-                is(part, "application", "ics")
-                    || part
-                        .attachment_name()
-                        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".ics"))
+                is(part, "application", "ics") || part.attachment_name().is_some_and(is_ics_name)
             })
         })?;
     (part.contents().len() <= crate::mail::invite::MAX_ICS_BYTES)
@@ -226,20 +223,49 @@ fn is_inline_image(part: &mail_parser::MessagePart) -> bool {
             .is_some_and(|ct| ct.ctype().eq_ignore_ascii_case("image"))
 }
 
+/// The nameless text/calendar part an invite travels in.
+fn is_unnamed_calendar(part: &mail_parser::MessagePart) -> bool {
+    part.attachment_name().is_none()
+        && part.content_type().is_some_and(|ct| {
+            ct.ctype().eq_ignore_ascii_case("text")
+                && ct
+                    .subtype()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("calendar"))
+        })
+}
+
+fn is_ics_name(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".ics")
+}
+
 /// Metadata of every attachment worth listing: anything mail-parser treats
 /// as an attachment except the inline cid: images already rendered in the
-/// body. Enumerated before filtering so `part_index` stays aligned with
-/// mail-parser's `attachments()` order for later re-extraction.
+/// body, and the invite part when the same invite is also attached as a
+/// file (Google sends both). Enumerated before filtering so `part_index`
+/// stays aligned with mail-parser's `attachments()` order for later
+/// re-extraction.
 fn attachment_meta(message: &Message) -> Vec<AttachmentMeta> {
+    let has_ics_file = message
+        .attachments()
+        .any(|part| part.attachment_name().is_some_and(is_ics_name));
     message
         .attachments()
         .enumerate()
         .filter(|(_, part)| !is_inline_image(part))
+        .filter(|(_, part)| !(has_ics_file && is_unnamed_calendar(part)))
         .map(|(index, part)| AttachmentMeta {
             part_index: index as i64,
             // why sanitized here: the name reaches the save dialog as its
             // default path, and a path-like default opens that folder.
-            filename: safe_filename(part.attachment_name().unwrap_or("attachment")),
+            filename: safe_filename(part.attachment_name().unwrap_or(
+                // why .ics: Open hands the file to the calendar app by its
+                // extension.
+                if is_unnamed_calendar(part) {
+                    "invite.ics"
+                } else {
+                    "attachment"
+                },
+            )),
             content_type: part
                 .content_type()
                 .map(|ct| match ct.subtype() {
@@ -1092,6 +1118,49 @@ mod tests {
             parse_body(b"From: a@example.com\r\n\r\nbody").calendar,
             None
         );
+    }
+
+    #[test]
+    fn the_calendar_part_is_listed_once_as_an_ics_file() {
+        let raw = |extra: &str| {
+            format!(
+                "From: a@example.com\r\n\
+                 MIME-Version: 1.0\r\n\
+                 Content-Type: multipart/mixed; boundary=\"b1\"\r\n\
+                 \r\n\
+                 --b1\r\n\
+                 Content-Type: text/plain\r\n\
+                 \r\n\
+                 Hi\r\n\
+                 --b1\r\n\
+                 Content-Type: text/calendar; method=REQUEST\r\n\
+                 \r\n\
+                 BEGIN:VCALENDAR\r\n\
+                 END:VCALENDAR\r\n\
+                 {extra}--b1--\r\n"
+            )
+        };
+        let names = |raw: &str| {
+            parse_body(raw.as_bytes())
+                .attachments
+                .into_iter()
+                .map(|a| (a.part_index, a.filename))
+                .collect::<Vec<_>>()
+        };
+
+        // Outlook: only the nameless part — named so that Open finds the
+        // calendar app.
+        assert_eq!(names(&raw("")), [(0, "invite.ics".to_string())]);
+
+        // Google sends it twice; the file it names is enough. The index
+        // still counts the hidden part, so saving fetches the right one.
+        let attached = "--b1\r\n\
+                        Content-Type: application/ics; name=\"invite.ics\"\r\n\
+                        Content-Disposition: attachment; filename=\"invite.ics\"\r\n\
+                        \r\n\
+                        BEGIN:VCALENDAR\r\n\
+                        END:VCALENDAR\r\n";
+        assert_eq!(names(&raw(attached)), [(1, "invite.ics".to_string())]);
     }
 
     #[test]
