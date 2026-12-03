@@ -900,8 +900,9 @@ export function updateSignature(
   id: number,
   name: string,
   body: string,
+  isHtml: boolean,
 ): Promise<void> {
-  return invoke<void>("update_signature", { id, name, body });
+  return invoke<void>("update_signature", { id, name, body, isHtml });
 }
 
 export function deleteSignature(id: number): Promise<void> {

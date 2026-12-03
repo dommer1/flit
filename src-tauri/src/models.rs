@@ -59,14 +59,17 @@ pub struct Alias {
     pub email: String,
 }
 
-/// One reusable e-mail signature. `body` is editor HTML — the compose editor
-/// inserts it verbatim into the message body.
+/// One reusable e-mail signature. `body` is HTML the compose window puts into
+/// the message: editor content, or — with `is_html` — a pasted block that is
+/// carried along untouched.
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Signature {
     pub id: i64,
     pub name: String,
     pub body: String,
+    /// `body` is a pasted HTML block (already sanitized), not editor content.
+    pub is_html: bool,
 }
 
 /// Payload for creating an account. Deliberately has no password field —

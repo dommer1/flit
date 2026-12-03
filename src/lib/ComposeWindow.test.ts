@@ -767,8 +767,8 @@ it("closes the send-later panel on a press outside it", async () => {
 // --- signatures in compose ---
 
 const signatures: Signature[] = [
-  { id: 7, name: "Personal", body: "<p>— Dominik</p>" },
-  { id: 8, name: "Vocalio", body: "<p>Vocalio tím</p>" },
+  { id: 7, name: "Personal", body: "<p>— Dominik</p>", isHtml: false },
+  { id: 8, name: "Vocalio", body: "<p>Vocalio tím</p>", isHtml: false },
 ];
 
 /** Accounts where the first one defaults to signature 7. */

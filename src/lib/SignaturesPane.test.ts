@@ -31,6 +31,7 @@ vi.mock("./api", () => ({
     id: 99,
     name,
     body: "",
+    isHtml: false,
   })),
   updateSignature: vi.fn(async () => undefined),
   deleteSignature: vi.fn(async () => undefined),
@@ -49,8 +50,8 @@ const accounts = [
 beforeEach(() => {
   vi.clearAllMocks();
   signatures = [
-    { id: 10, name: "Vocalio", body: "<p>S pozdravom</p>" },
-    { id: 11, name: "Personal", body: "<p>Dominik</p>" },
+    { id: 10, name: "Vocalio", body: "<p>S pozdravom</p>", isHtml: false },
+    { id: 11, name: "Personal", body: "<p>Dominik</p>", isHtml: false },
   ];
 });
 
@@ -83,6 +84,7 @@ it("saves the edited name and body", async () => {
       10,
       "Work",
       expect.stringContaining("S pozdravom"),
+      false,
     ),
   );
 });
@@ -91,7 +93,7 @@ it("creates a signature via + and selects it", async () => {
   render(SignaturesPane, { props: { accounts } });
   await screen.findByRole("button", { name: "Vocalio" });
 
-  signatures = [...signatures, { id: 99, name: "Signature", body: "" }];
+  signatures = [...signatures, { id: 99, name: "Signature", body: "", isHtml: false }];
   await fireEvent.click(screen.getByRole("button", { name: "Add signature" }));
 
   await waitFor(() => expect(api.createSignature).toHaveBeenCalledWith("Signature"));

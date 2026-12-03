@@ -19,10 +19,17 @@ pub async fn create(pool: &SqlitePool, name: &str) -> Result<Signature, AppError
     Ok(signature)
 }
 
-pub async fn update(pool: &SqlitePool, id: i64, name: &str, body: &str) -> Result<(), AppError> {
-    sqlx::query("UPDATE signatures SET name = ?, body = ? WHERE id = ?")
+pub async fn update(
+    pool: &SqlitePool,
+    id: i64,
+    name: &str,
+    body: &str,
+    is_html: bool,
+) -> Result<(), AppError> {
+    sqlx::query("UPDATE signatures SET name = ?, body = ?, is_html = ? WHERE id = ?")
         .bind(name)
         .bind(body)
+        .bind(is_html)
         .bind(id)
         .execute(pool)
         .await?;
@@ -93,7 +100,7 @@ mod tests {
         assert_eq!(sig.name, "hello@vocalio.sk");
         assert_eq!(sig.body, "");
 
-        update(&pool, sig.id, "Vocalio", "<p>S pozdravom</p>")
+        update(&pool, sig.id, "Vocalio", "<p>S pozdravom</p>", false)
             .await
             .unwrap();
         let all = list(&pool).await.unwrap();
@@ -103,6 +110,19 @@ mod tests {
 
         delete(&pool, sig.id).await.unwrap();
         assert!(list(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_html_signature_is_stored_as_one() {
+        let pool = test_pool().await;
+        let sig = create(&pool, "Sig").await.unwrap();
+        assert!(!sig.is_html);
+
+        update(&pool, sig.id, "Sig", "<table></table>", true)
+            .await
+            .unwrap();
+
+        assert!(list(&pool).await.unwrap()[0].is_html);
     }
 
     #[tokio::test]

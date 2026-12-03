@@ -1839,8 +1839,9 @@ pub async fn update_signature(
     id: i64,
     name: String,
     body: String,
+    is_html: bool,
 ) -> Result<(), AppError> {
-    storage::signatures::update(&state.pool, id, &name, &body).await?;
+    storage::signatures::update(&state.pool, id, &name, &body, is_html).await?;
     app.emit("signatures-changed", ())?;
     Ok(())
 }

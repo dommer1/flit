@@ -81,7 +81,7 @@
     if (selectedId === null) return;
     error = null;
     try {
-      await updateSignature(selectedId, name, bodyHtml);
+      await updateSignature(selectedId, name, bodyHtml, false);
       signatures = signatures.map((sig) =>
         sig.id === selectedId ? { ...sig, name, body: bodyHtml } : sig,
       );

@@ -40,11 +40,13 @@ export interface Alias {
   email: string;
 }
 
-/** One reusable e-mail signature; `body` is editor HTML. */
+/** One reusable e-mail signature; `body` is editor HTML, or with `isHtml`
+ * a pasted HTML block the editor never rewrites. */
 export interface Signature {
   id: number;
   name: string;
   body: string;
+  isHtml: boolean;
 }
 
 /** Payload for add_account — the password travels as a separate argument. */
