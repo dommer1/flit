@@ -670,6 +670,21 @@ mod tests {
     }
 
     #[test]
+    fn the_viewer_gets_camel_case_with_the_time_tagged_by_kind() {
+        let invite = parse(&event(
+            "DTSTART;VALUE=DATE:20261214\nATTENDEE:mailto:a@example.com",
+        ));
+
+        let json = serde_json::to_value(invite).unwrap();
+
+        assert_eq!(json["method"], "request");
+        assert_eq!(json["time"]["kind"], "allDay");
+        assert_eq!(json["time"]["start"], "2026-12-14");
+        assert_eq!(json["attendees"][0]["status"], "needsAction");
+        assert_eq!(json["attendees"][0]["optional"], false);
+    }
+
+    #[test]
     fn what_is_not_one_event_is_not_an_invite() {
         let two = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:1\nEND:VEVENT\nBEGIN:VEVENT\nUID:2\n\
                    END:VEVENT\nEND:VCALENDAR\n";

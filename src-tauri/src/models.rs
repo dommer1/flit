@@ -956,6 +956,8 @@ pub struct MessageBody {
     /// detected offline; None when too short or ambiguous to tell. The
     /// viewer offers translation only when it differs from the reader's.
     pub language: Option<String>,
+    /// The meeting invite this message carries, if it carries one.
+    pub invite: Option<Invite>,
 }
 
 /// Quote material for a reply: the original message rendered for embedding

@@ -799,6 +799,7 @@ it("opens the search hit that was clicked, not the newest of its thread", async 
       auth: null,
       senderAnomaly: null,
       language: null,
+      invite: null,
     },
     51: {
       html: null,
@@ -810,6 +811,7 @@ it("opens the search hit that was clicked, not the newest of its thread", async 
       auth: null,
       senderAnomaly: null,
       language: null,
+      invite: null,
     },
   });
 

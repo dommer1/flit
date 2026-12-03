@@ -8,7 +8,9 @@ use tauri::{AppHandle, Emitter};
 
 use crate::clock::now_epoch;
 use crate::error::AppError;
-use crate::models::{AuthResults, MessageBody, MessageQuote, MessagesChanged, RemoteImagePolicy};
+use crate::models::{
+    AuthResults, Invite, MessageBody, MessageQuote, MessagesChanged, RemoteImagePolicy,
+};
 use crate::state::AppState;
 use crate::timing;
 use crate::{llm, mail, storage};
@@ -42,10 +44,18 @@ pub async fn get_message_body(
     // written the metadata (set_body), so one read serves cached and fresh.
     body.attachments = storage::messages::attachments(&state.pool, message_id).await?;
     body.auth = loaded.auth;
+    body.invite = invite_of(&state.pool, message_id).await?;
     let own = storage::accounts::own_emails(&state.pool).await?;
     body.sender_anomaly =
         storage::contacts::sender_anomaly(&state.pool, &loaded.from, &own).await?;
     Ok(body)
+}
+
+/// The invite of a message whose body is cached (the calendar part is
+/// written with the body).
+async fn invite_of(pool: &sqlx::SqlitePool, message_id: i64) -> Result<Option<Invite>, AppError> {
+    let ics = storage::messages::calendar(pool, message_id).await?;
+    Ok(ics.as_deref().and_then(mail::invite::parse))
 }
 
 /// Whether this message's quoted history just repeats an earlier cached
@@ -290,6 +300,7 @@ pub async fn thread_bodies(
         .await?;
         body.attachments = storage::messages::attachments(&state.pool, header.id).await?;
         body.auth = auth;
+        body.invite = invite_of(&state.pool, header.id).await?;
         body.sender_anomaly =
             storage::contacts::sender_anomaly(&state.pool, &header.from, &own).await?;
         bodies.insert(header.id, body);
@@ -454,6 +465,7 @@ pub(crate) fn render_body(
         auth: None,
         sender_anomaly: None,
         language,
+        invite: None,
     }
 }
 

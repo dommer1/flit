@@ -354,6 +354,56 @@ export interface MessageBody {
   /** Language of the message's own text by English name ("German"),
    * detected offline; null when too short or ambiguous to tell. */
   language: string | null;
+  /** The meeting invite this message carries, if it carries one. */
+  invite: Invite | null;
+}
+
+/** Mirrors Invite in models.rs. Every string is sender-controlled: render
+ * as text only. */
+export interface Invite {
+  method: "request" | "cancel" | "reply" | "publish";
+  cancelled: boolean;
+  /** Empty when the event has no summary. */
+  title: string;
+  time: InviteTime | null;
+  recurring: boolean;
+  location: string | null;
+  /** Where to join or read more — always http(s). */
+  link: InviteLink | null;
+  description: string | null;
+  organizer: InvitePerson | null;
+  /** The people invited; in a reply, the one who answers. */
+  attendees: InvitePerson[];
+}
+
+export type InviteTime =
+  /** Unix seconds, shown in local time. */
+  | { kind: "timed"; start: number; end: number | null }
+  /** "yyyy-mm-dd"; `end` is the last day, inclusive. */
+  | { kind: "allDay"; start: string; end: string }
+  /** "yyyy-mm-ddThh:mm" as written: its zone is missing or unknown. */
+  | {
+      kind: "floating";
+      start: string;
+      end: string | null;
+      zone: string | null;
+    };
+
+export interface InviteLink {
+  url: string;
+  /** The host the link really leads to. */
+  host: string;
+  /** A known video-call host. */
+  meeting: boolean;
+}
+
+export type InviteStatus = "needsAction" | "accepted" | "declined" | "tentative";
+
+export interface InvitePerson {
+  name: string | null;
+  email: string;
+  status: InviteStatus;
+  optional: boolean;
 }
 
 /** Mirrors AuthResults in models.rs. Each field is the lowercase verdict

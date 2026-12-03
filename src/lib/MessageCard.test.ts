@@ -61,6 +61,7 @@ const body: MessageBody = {
   auth: null,
   senderAnomaly: null,
   language: null,
+  invite: null,
 };
 
 function renderCard(extra: Record<string, unknown> = {}) {

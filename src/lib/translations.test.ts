@@ -140,6 +140,7 @@ it("lays a translation's text over the original body", () => {
     auth: null,
     senderAnomaly: null,
     language: null,
+    invite: null,
   };
 
   expect(translatedView(original, translated)).toEqual({

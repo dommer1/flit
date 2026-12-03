@@ -13,6 +13,7 @@ function body(partial: Partial<MessageBody>): MessageBody {
     auth: null,
     senderAnomaly: null,
     language: null,
+    invite: null,
     ...partial,
   };
 }
@@ -29,6 +30,7 @@ vi.mock("./api", () => ({
     auth: null,
     senderAnomaly: null,
     language: null,
+    invite: null,
   })),
   // Resolves true once saved, false when the dialog was cancelled.
   saveAttachment: vi.fn(async () => true),
