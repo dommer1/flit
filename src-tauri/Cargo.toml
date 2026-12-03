@@ -117,7 +117,8 @@ getrandom = "0.3"
 tokio-util = { version = "0.7", default-features = false }
 
 # why: Quick Look on Space, as in Finder — the system preview panel, opened
-# inside Flit (src/quick_look.rs). The objc2 crates are already in the tree
+# inside Flit (src/quick_look.rs) — and Edit › Paste and Match Style, which
+# sends WebKit its own action (src/lib.rs). The objc2 crates are already in the tree
 # through Tauri's windowing (tao); only the QuickLookUI bindings are new.
 # Zlib/MIT/Apache-2.0.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -129,6 +130,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
+    "NSApplication",
     "NSEvent",
     "NSPanel",
     "NSResponder",

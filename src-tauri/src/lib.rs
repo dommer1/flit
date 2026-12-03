@@ -30,6 +30,27 @@ fn opens_in_browser(url: &Url) -> bool {
     matches!(url.scheme(), "http" | "https")
 }
 
+/// Edit › Paste and Match Style: hand WebKit its own plain-text paste.
+///
+/// why native: macOS sends the webview no paste event for ⌘⇧V on its own,
+/// and a page may not read the clipboard without a system prompt.
+#[cfg(target_os = "macos")]
+fn paste_as_plain_text() {
+    let Some(mtm) = objc2::MainThreadMarker::new() else {
+        return;
+    };
+    // SAFETY: the action takes an optional sender and returns nothing. With a
+    // nil target it goes to whatever has keyboard focus, and nowhere if that
+    // cannot paste.
+    unsafe {
+        objc2_app_kit::NSApplication::sharedApplication(mtm).sendAction_to_from(
+            objc2::sel!(pasteAsPlainText:),
+            None,
+            None,
+        );
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -149,8 +170,32 @@ pub fn run() {
                         2,
                     )?;
                 }
+                for item in menu.items()? {
+                    let MenuItemKind::Submenu(edit_menu) = item else {
+                        continue;
+                    };
+                    if edit_menu.text()? == "Edit" {
+                        // why position 6: right below Paste in the default
+                        // menu (undo, redo, —, cut, copy, paste).
+                        edit_menu.insert(
+                            &MenuItem::with_id(
+                                app,
+                                "paste-plain",
+                                "Paste and Match Style",
+                                true,
+                                Some("Cmd+Shift+V"),
+                            )?,
+                            6,
+                        )?;
+                    }
+                }
                 app.set_menu(menu)?;
                 app.on_menu_event(|app, event| {
+                    if event.id() == "paste-plain" {
+                        if let Err(err) = app.run_on_main_thread(paste_as_plain_text) {
+                            eprintln!("plain-text paste failed: {err}");
+                        }
+                    }
                     if event.id() == "settings" {
                         let app = app.clone();
                         // why: menu handlers are sync — spawn the async
