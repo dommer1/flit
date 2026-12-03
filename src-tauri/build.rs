@@ -122,6 +122,7 @@ const APP_COMMANDS: &[&str] = &[
     "update_signature",
     "delete_signature",
     "set_signature_accounts",
+    "signature_preview",
     "list_aliases",
     "add_alias",
     "update_alias",

@@ -62,6 +62,7 @@
     "allow-set-remote-image-policy",
     "allow-set-shortcut",
     "allow-set-signature-accounts",
+    "allow-signature-preview",
     "allow-set-swipe-actions",
     "allow-set-thread-order",
     "allow-test-connection",

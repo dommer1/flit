@@ -40,6 +40,7 @@ import type {
   ShortcutAction,
   ShortcutBinding,
   Signature,
+  SignaturePreview,
   SwipeActions,
   ThreadOrder,
   Appearance,
@@ -903,6 +904,13 @@ export function updateSignature(
   isHtml: boolean,
 ): Promise<void> {
   return invoke<void>("update_signature", { id, name, body, isHtml });
+}
+
+export function signaturePreview(
+  html: string,
+  loadImages: boolean,
+): Promise<SignaturePreview> {
+  return invoke<SignaturePreview>("signature_preview", { html, loadImages });
 }
 
 export function deleteSignature(id: number): Promise<void> {

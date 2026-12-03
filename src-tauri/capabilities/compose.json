@@ -20,6 +20,7 @@
     "allow-list-aliases",
     "allow-list-contacts",
     "allow-list-signatures",
+    "allow-signature-preview",
     "allow-log-timing",
     "allow-queue-send",
     "allow-save-draft",

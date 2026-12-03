@@ -14,6 +14,7 @@ pub mod remote;
 pub mod reply;
 pub mod sanitize;
 pub mod send;
+pub mod signature;
 pub mod smtp;
 pub mod sync;
 pub mod trackers;

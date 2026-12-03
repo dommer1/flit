@@ -49,6 +49,14 @@ export interface Signature {
   isHtml: boolean;
 }
 
+/** A pasted HTML signature after the backend's sanitizer. `html` is what gets
+ * saved and sent; `srcdoc` is only ever for a sandboxed iframe. */
+export interface SignaturePreview {
+  html: string;
+  srcdoc: string;
+  blockedImages: number;
+}
+
 /** Payload for add_account — the password travels as a separate argument. */
 export interface NewAccount {
   name: string;

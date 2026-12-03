@@ -8,8 +8,8 @@ use crate::error::AppError;
 use crate::models::{
     Account, Alias, Appearance, AuthKind, DateTimeFormat, LlmStatus, Mailbox, MessageBody,
     MessageHeader, MessagesChanged, NewAccount, NotificationSettings, OutgoingMessage,
-    RemoteImagePolicy, SearchResults, ShortcutAction, ShortcutBinding, Signature, SwipeActions,
-    ThreadOrder, TranslatedBody, TranslationPartial,
+    RemoteImagePolicy, SearchResults, ShortcutAction, ShortcutBinding, Signature, SignaturePreview,
+    SwipeActions, ThreadOrder, TranslatedBody, TranslationPartial,
 };
 use crate::state::AppState;
 use crate::timing;
@@ -1841,6 +1841,13 @@ pub async fn update_signature(
     body: String,
     is_html: bool,
 ) -> Result<(), AppError> {
+    // why cleaned here and not only in the preview: the stored body is what
+    // goes out in mail.
+    let body = if is_html {
+        mail::signature::clean(&body)
+    } else {
+        body
+    };
     storage::signatures::update(&state.pool, id, &name, &body, is_html).await?;
     app.emit("signatures-changed", ())?;
     Ok(())
@@ -1857,6 +1864,16 @@ pub async fn delete_signature(
     // why: ON DELETE SET NULL may have cleared account defaults too.
     app.emit("accounts-changed", ())?;
     Ok(())
+}
+
+/// A pasted HTML signature made safe to keep and to look at.
+#[tauri::command]
+pub async fn signature_preview(
+    state: State<'_, AppState>,
+    html: String,
+    load_images: bool,
+) -> Result<SignaturePreview, AppError> {
+    Ok(mail::signature::preview(&state.pool, &html, load_images).await)
 }
 
 /// Make one signature the default for exactly the given accounts.

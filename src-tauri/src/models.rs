@@ -72,6 +72,18 @@ pub struct Signature {
     pub is_html: bool,
 }
 
+/// A pasted HTML signature as the webview may handle it (mail::signature).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignaturePreview {
+    /// The sanitized fragment — what gets saved and sent.
+    pub html: String,
+    /// Locked-down document for the sandboxed preview frame.
+    pub srcdoc: String,
+    /// Remote images the frame is not showing.
+    pub blocked_images: usize,
+}
+
 /// Payload for creating an account. Deliberately has no password field —
 /// the secret travels as a separate command argument and never enters the
 /// storage layer.

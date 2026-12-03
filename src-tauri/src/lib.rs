@@ -319,6 +319,7 @@ pub fn run() {
             commands::update_signature,
             commands::delete_signature,
             commands::set_signature_accounts,
+            commands::signature_preview,
             commands::list_aliases,
             commands::add_alias,
             commands::update_alias,
