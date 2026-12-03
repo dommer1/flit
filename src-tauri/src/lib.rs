@@ -1,4 +1,5 @@
 pub mod auth;
+mod badge;
 mod clock;
 mod commands;
 pub mod error;
@@ -128,6 +129,10 @@ pub fn run() {
                     tauri::webview::NewWindowResponse::Deny
                 })
                 .build()?;
+
+            // The unread count on the Dock icon, from the cache at once and
+            // then after every change.
+            badge::spawn(app.handle().clone());
 
             // The send-later scheduler: delivers parked messages when their
             // time comes; runs for the whole life of the app.

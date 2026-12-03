@@ -615,6 +615,15 @@ pub async fn max_uid(
     Ok(uid)
 }
 
+/// Unread messages in every account's inbox — the number on the Dock icon.
+pub async fn unread_inbox_count(pool: &SqlitePool) -> Result<i64, AppError> {
+    let count =
+        sqlx::query_scalar("SELECT count(*) FROM messages WHERE mailbox = 'INBOX' AND read = 0")
+            .fetch_one(pool)
+            .await?;
+    Ok(count)
+}
+
 /// Counts for one list view; `account_id: None` spans all accounts (the
 /// unified inbox). `threaded` must match how the view lists rows so
 /// `list_rows` agrees with what an unlimited `list`/`list_threaded` returns.
@@ -1302,6 +1311,23 @@ mod tests {
 
         assert_eq!(list(&pool, Some(a), "INBOX", None).await.unwrap().len(), 1);
         assert_eq!(list(&pool, Some(b), "INBOX", None).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn counts_unread_inbox_mail_across_all_accounts() {
+        let pool = test_pool().await;
+        let work = account(&pool, "work").await;
+        let home = account(&pool, "home").await;
+        let date = "2026-08-16T10:00:00Z";
+        let unread = [header(1, "new", date, false)];
+        let mixed = [header(1, "new", date, false), header(2, "seen", date, true)];
+
+        upsert_headers(&pool, work, "INBOX", &unread).await.unwrap();
+        upsert_headers(&pool, home, "INBOX", &mixed).await.unwrap();
+        // Unread mail filed elsewhere is not waiting for anyone.
+        upsert_headers(&pool, home, "Junk", &unread).await.unwrap();
+
+        assert_eq!(unread_inbox_count(&pool).await.unwrap(), 2);
     }
 
     fn header(uid: i64, subject: &str, date: &str, read: bool) -> FetchedHeader {
