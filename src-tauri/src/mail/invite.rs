@@ -52,7 +52,7 @@ pub fn parse(ics: &str) -> Option<Invite> {
     Some(Invite {
         method,
         // A place that is only the link would be said twice.
-        location: location.filter(|place| link.as_ref().is_none_or(|link| link.url != *place)),
+        location: location.filter(|place| link.is_none() || web_link(place) != link),
         description: description.as_deref().and_then(readable),
         link,
         cancelled: method == InviteMethod::Cancel
@@ -120,8 +120,10 @@ fn web_link(candidate: &str) -> Option<InviteLink> {
         host.strip_suffix(known)
             .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
     });
+    // why the parser's own spelling: the webview then opens exactly what was
+    // checked here, not the sender's text read a second time.
     Some(InviteLink {
-        url: candidate.to_string(),
+        url: url.into(),
         host,
         meeting,
     })
@@ -645,6 +647,18 @@ mod tests {
         );
         // A lookalike domain is no meeting host.
         assert_eq!(of("DESCRIPTION:https://notzoom.us/j/1"), None);
+    }
+
+    #[test]
+    fn the_link_handed_on_is_the_one_that_was_checked() {
+        // What a browser would strip or fold is already stripped and folded.
+        let invite = parse(&event("LOCATION:HTTPS://Meet.Google.COM/abc")).unwrap();
+
+        assert_eq!(
+            invite.link,
+            link("https://meet.google.com/abc", "meet.google.com", true)
+        );
+        assert_eq!(invite.location, None);
     }
 
     #[test]
