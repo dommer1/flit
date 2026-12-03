@@ -223,9 +223,29 @@ async fn deliver(app: &AppHandle, message: &OutgoingMessage) -> Result<(), AppEr
     let account = storage::accounts::get(&state.pool, message.account_id).await?;
     let (from_name, from_email) = storage::aliases::sender(&state.pool, message).await?;
     let mime = mail::smtp::build_message(&from_name, &from_email, message).await?;
+    let credential = transmit(state, &account, mime).await?;
+    // Same rule as for the Sent copy: a leftover draft is cosmetic, the
+    // next save/sync can deal with it.
+    if let Some(draft_id) = &message.draft_message_id {
+        if let Err(err) =
+            mail::drafts::delete_sent_draft(app, state, &account, &credential, draft_id).await
+        {
+            eprintln!("could not delete draft {draft_id} after send: {err}");
+        }
+    }
+    Ok(())
+}
+
+/// Hand a built message to the account's SMTP server and keep a copy in
+/// Sent. Returns the credential it used, for any follow-up IMAP work.
+async fn transmit(
+    state: &AppState,
+    account: &Account,
+    mime: lettre::Message,
+) -> Result<Credential, AppError> {
     // why: the session cache reads the keychain at most once per account per
     // run; the credential never reaches events or logs.
-    let credential = state.credential(&account).await?;
+    let credential = state.credential(account).await?;
     // why: formatted() consumes nothing but we need the raw bytes twice —
     // once for SMTP, once for the Sent-folder copy below.
     let raw = mime.formatted();
@@ -239,19 +259,10 @@ async fn deliver(app: &AppHandle, message: &OutgoingMessage) -> Result<(), AppEr
     .await?;
     // why: best effort — the mail already left the machine, so a failed
     // Sent copy must never surface as a failed send (or reopen the draft).
-    if let Err(err) = save_sent_copy(state, &account, &credential, &raw).await {
+    if let Err(err) = save_sent_copy(state, account, &credential, &raw).await {
         eprintln!("sent copy for account {} failed: {err}", account.id);
     }
-    // Same rule for the draft cleanup: a leftover draft is cosmetic, the
-    // next save/sync can deal with it.
-    if let Some(draft_id) = &message.draft_message_id {
-        if let Err(err) =
-            mail::drafts::delete_sent_draft(app, state, &account, &credential, draft_id).await
-        {
-            eprintln!("could not delete draft {draft_id} after send: {err}");
-        }
-    }
-    Ok(())
+    Ok(credential)
 }
 
 /// Mirror a delivered message into the account's IMAP Sent folder so other
