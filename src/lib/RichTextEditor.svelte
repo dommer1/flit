@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { Editor, generateHTML, generateJSON } from "@tiptap/core";
-  import { EXTENSIONS } from "./editorExtensions";
+  import { EXTENSIONS, removeFormatting } from "./editorExtensions";
   import { quotedPlainText, textToHtml } from "./richtext";
 
   /** Any HTML → the exact string this editor's getHTML() would produce for
@@ -104,10 +104,12 @@
     view.editor?.setEditable(!disabled);
   });
 
-  /** Toolbar model: label, isActive() key, and the command to run. */
+  /** Toolbar model: label, isActive() key (none for one-off actions), and
+   * the command to run. */
   const controls: {
     label: string;
-    mark: string;
+    mark?: string;
+    hint?: string;
     run: (editor: Editor) => void;
   }[] = [
     { label: "Bold", mark: "bold", run: (e) => e.chain().focus().toggleBold().run() },
@@ -115,6 +117,7 @@
     { label: "Underline", mark: "underline", run: (e) => e.chain().focus().toggleUnderline().run() },
     { label: "Bullet list", mark: "bulletList", run: (e) => e.chain().focus().toggleBulletList().run() },
     { label: "Numbered list", mark: "orderedList", run: (e) => e.chain().focus().toggleOrderedList().run() },
+    { label: "Remove formatting", hint: "⌘\\", run: removeFormatting },
   ];
 </script>
 
@@ -127,9 +130,12 @@
         <button
           type="button"
           class="fmt"
-          class:active={view.editor.isActive(control.mark)}
+          class:active={control.mark !== undefined &&
+            view.editor.isActive(control.mark)}
           aria-label={control.label}
-          title={control.label}
+          title={control.hint
+            ? `${control.label} (${control.hint})`
+            : control.label}
           disabled={disabled}
           onclick={() => view.editor && control.run(view.editor)}
         >
@@ -137,7 +143,8 @@
           {:else if control.label === "Italic"}<i>I</i>
           {:else if control.label === "Underline"}<u>U</u>
           {:else if control.label === "Bullet list"}•≡
-          {:else}1.
+          {:else if control.label === "Numbered list"}1.
+          {:else}<span>T<sub>x</sub></span>
           {/if}
         </button>
       {/each}

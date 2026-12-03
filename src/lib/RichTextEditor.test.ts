@@ -81,3 +81,20 @@ it("disables the formatting controls while queueing", async () => {
   const bold = await screen.findByRole("button", { name: "Bold" });
   expect(bold).toBeDisabled();
 });
+
+it("offers a button that removes formatting", async () => {
+  render(RichTextEditor, {
+    props: { initialHtml: "<ul><li><p>pasted</p></li></ul>" },
+  });
+  const button = await screen.findByRole("button", {
+    name: "Remove formatting",
+  });
+  // An action, not a toggle — it never shows as switched on.
+  expect(button).not.toHaveClass("active");
+
+  await fireEvent.click(button);
+
+  const box = screen.getByRole("textbox", { name: "Message body" });
+  expect(box.querySelector("ul")).toBeNull();
+  expect(box).toHaveTextContent("pasted");
+});

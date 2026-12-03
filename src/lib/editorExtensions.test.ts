@@ -28,3 +28,69 @@ it("never follows a link clicked inside the editor", () => {
   expect(open).not.toHaveBeenCalled();
   open.mockRestore();
 });
+
+/** ⌘\\ as ProseMirror receives it (Ctrl off macOS, which is jsdom). */
+function pressRemoveFormatting(target: Editor) {
+  const press = new KeyboardEvent("keydown", { key: "\\", ctrlKey: true });
+  target.view.someProp("handleKeyDown", (handle) =>
+    handle(target.view, press),
+  );
+}
+
+it("turns the selection back into plain paragraphs on ⌘\\", () => {
+  editor = new Editor({
+    extensions: EXTENSIONS,
+    content:
+      "<h2>Title</h2><p><strong>bold</strong> <em>and</em> " +
+      '<a href="https://example.com">a link</a></p>' +
+      "<ul><li><p>item</p></li></ul>" +
+      "<blockquote><p><u>quoted</u></p></blockquote>",
+  });
+  editor.commands.selectAll();
+
+  pressRemoveFormatting(editor);
+
+  // The trailing blank paragraph is the one the editor keeps after a quote.
+  expect(editor.getHTML()).toBe(
+    "<p>Title</p><p>bold and a link</p><p>item</p><p>quoted</p><p></p>",
+  );
+});
+
+it("unnests every level of a nested list in one go", () => {
+  editor = new Editor({
+    extensions: EXTENSIONS,
+    content:
+      "<ol><li><p>1</p></li><li><p>2</p>" +
+      "<ul><li><p>2a</p></li></ul></li><li><p>3</p></li></ol>",
+  });
+  editor.commands.selectAll();
+
+  pressRemoveFormatting(editor);
+
+  expect(editor.getHTML()).toBe("<p>1</p><p>2</p><p>2a</p><p>3</p><p></p>");
+});
+
+it("keeps the lines of a pasted code block apart", () => {
+  editor = new Editor({
+    extensions: EXTENSIONS,
+    content: "<pre><code>one\ntwo</code></pre>",
+  });
+  editor.commands.selectAll();
+
+  pressRemoveFormatting(editor);
+
+  expect(editor.getHTML()).toBe("<p>one<br>two</p><p></p>");
+});
+
+it("leaves formatting outside the selection alone", () => {
+  editor = new Editor({
+    extensions: EXTENSIONS,
+    content: "<p><strong>keep</strong></p><p><strong>strip</strong></p>",
+  });
+  // Positions 7–12 are the second paragraph's text.
+  editor.commands.setTextSelection({ from: 7, to: 12 });
+
+  pressRemoveFormatting(editor);
+
+  expect(editor.getHTML()).toBe("<p><strong>keep</strong></p><p>strip</p>");
+});
