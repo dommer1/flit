@@ -835,6 +835,57 @@ pub struct MessageAttachment {
     pub size: i64,
 }
 
+/// A meeting invite read from a message's iCalendar part (mail::invite).
+///
+/// SECURITY: every string in here is sender-controlled; the viewer renders
+/// them as text, never as HTML.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Invite {
+    pub method: InviteMethod,
+    pub cancelled: bool,
+    /// Empty when the event has no summary.
+    pub title: String,
+    /// None when the event names no readable start.
+    pub time: Option<InviteTime>,
+    /// Part of a repeating series.
+    pub recurring: bool,
+}
+
+/// What the invite asks of the reader (the iTIP METHOD).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InviteMethod {
+    /// An invitation or an update to one.
+    Request,
+    Cancel,
+    /// Someone answering the reader's own invite.
+    Reply,
+    /// Anything else, or no method: an event for information.
+    Publish,
+}
+
+/// When an event takes place.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum InviteTime {
+    /// Absolute moments (Unix seconds) the viewer shows in local time.
+    Timed { start: i64, end: Option<i64> },
+    /// Whole days as "yyyy-mm-dd"; `end` is the last day, inclusive.
+    AllDay { start: String, end: String },
+    /// A wall-clock time ("yyyy-mm-ddThh:mm") whose zone is missing or
+    /// cannot be resolved — shown as written, never converted.
+    Floating {
+        start: String,
+        end: Option<String>,
+        zone: Option<String>,
+    },
+}
+
 /// Body payload for the message viewer. `html`, when present, is already a
 /// full sanitized srcdoc document (mail::sanitize) — never raw mail HTML.
 #[derive(Debug, Clone, Serialize)]

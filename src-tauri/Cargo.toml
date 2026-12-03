@@ -38,6 +38,11 @@ tokio = { version = "1", features = ["rt", "macros", "net", "time", "fs", "proce
 async-imap = { version = "0.11", default-features = false, features = ["runtime-tokio"] }
 async-native-tls = { version = "0.6", default-features = false, features = ["runtime-tokio"] }
 mail-parser = "0.11"
+# why: meeting invites (mail::invite). calcard reads iCalendar, including the
+# Windows time zone names Exchange writes; default features off drops its
+# JMAP/serde conversions. chrono (already in the tree) is its date type.
+calcard = { version = "0.3.14", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
 ammonia = "4"
 # why: async-imap fetch results arrive as a Stream; futures provides the
 # collect combinators.

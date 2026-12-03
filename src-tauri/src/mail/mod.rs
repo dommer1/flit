@@ -6,6 +6,7 @@ pub mod css;
 pub mod draft;
 pub mod drafts;
 pub mod imap;
+pub mod invite;
 pub mod parse;
 pub mod quote;
 pub mod recipients;
