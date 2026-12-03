@@ -20,7 +20,7 @@ use crate::models::{Invite, InviteLink, InviteMethod, InvitePerson, InviteStatus
 
 /// A larger calendar part is no invite worth a card (a whole-calendar
 /// export, say) — it stays a plain attachment.
-const MAX_ICS_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_ICS_BYTES: usize = 256 * 1024;
 
 /// Longest description the card gets, in characters.
 const MAX_DESCRIPTION_CHARS: usize = 4000;

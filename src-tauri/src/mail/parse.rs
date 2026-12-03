@@ -70,6 +70,9 @@ pub struct ParsedBody {
     /// SPF/DKIM/DMARC verdicts of the topmost Authentication-Results
     /// header; None when the message carries none.
     pub auth: Option<AuthResults>,
+    /// The iCalendar part as text, which mail::invite reads; None when the
+    /// message carries none.
+    pub calendar: Option<String>,
 }
 
 /// Parse raw header bytes (from `BODY.PEEK[HEADER]`).
@@ -137,6 +140,7 @@ pub fn parse_body(raw: &[u8]) -> ParsedBody {
     let images = inline_images(&message);
     let attachments = attachment_meta(&message);
     let auth = auth_results(&message);
+    let calendar = calendar_part(&message);
     ParsedBody {
         text,
         html,
@@ -144,7 +148,35 @@ pub fn parse_body(raw: &[u8]) -> ParsedBody {
         images,
         attachments,
         auth,
+        calendar,
     }
+}
+
+/// The message's calendar: the text/calendar part an invite travels in,
+/// else an attached .ics file. Too large a one is not kept at all.
+fn calendar_part(message: &Message) -> Option<String> {
+    let is = |part: &mail_parser::MessagePart, ctype: &str, subtype: &str| {
+        part.content_type().is_some_and(|ct| {
+            ct.ctype().eq_ignore_ascii_case(ctype)
+                && ct
+                    .subtype()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(subtype))
+        })
+    };
+    let part = message
+        .parts
+        .iter()
+        .find(|part| is(part, "text", "calendar"))
+        .or_else(|| {
+            message.attachments().find(|part| {
+                is(part, "application", "ics")
+                    || part
+                        .attachment_name()
+                        .is_some_and(|name| name.to_ascii_lowercase().ends_with(".ics"))
+            })
+        })?;
+    (part.contents().len() <= crate::mail::invite::MAX_ICS_BYTES)
+        .then(|| String::from_utf8_lossy(part.contents()).into_owned())
 }
 
 /// SPF/DKIM/DMARC verdicts from the TOPMOST Authentication-Results header.
@@ -1002,6 +1034,64 @@ mod tests {
         assert_eq!(auth.dkim.as_deref(), Some("pass"));
         assert_eq!(auth.spf.as_deref(), Some("softfail"));
         assert_eq!(auth.dmarc.as_deref(), Some("fail"));
+    }
+
+    #[test]
+    fn the_calendar_part_of_an_invite_is_kept_as_decoded_text() {
+        // Outlook's shape: an empty text part, the meeting beside it.
+        let raw = b"From: a@example.com\r\n\
+                    MIME-Version: 1.0\r\n\
+                    Content-Type: multipart/alternative; boundary=\"b1\"\r\n\
+                    \r\n\
+                    --b1\r\n\
+                    Content-Type: text/plain; charset=utf-8\r\n\
+                    \r\n\
+                    \r\n\
+                    --b1\r\n\
+                    Content-Type: text/calendar; charset=utf-8; method=REQUEST\r\n\
+                    Content-Transfer-Encoding: quoted-printable\r\n\
+                    \r\n\
+                    BEGIN:VCALENDAR\r\n\
+                    SUMMARY:Pl=C3=A1n\r\n\
+                    END:VCALENDAR\r\n\
+                    --b1--\r\n";
+
+        let calendar = parse_body(raw).calendar.unwrap();
+
+        assert!(calendar.starts_with("BEGIN:VCALENDAR"), "{calendar}");
+        assert!(calendar.contains("SUMMARY:Plán"), "{calendar}");
+    }
+
+    #[test]
+    fn an_attached_ics_file_counts_as_the_calendar_part() {
+        let with = |content_type: &str, name: &str| {
+            let raw = format!(
+                "From: a@example.com\r\n\
+                 MIME-Version: 1.0\r\n\
+                 Content-Type: multipart/mixed; boundary=\"b1\"\r\n\
+                 \r\n\
+                 --b1\r\n\
+                 Content-Type: text/plain\r\n\
+                 \r\n\
+                 Hi\r\n\
+                 --b1\r\n\
+                 Content-Type: {content_type}\r\n\
+                 Content-Disposition: attachment; filename=\"{name}\"\r\n\
+                 \r\n\
+                 BEGIN:VCALENDAR\r\n\
+                 END:VCALENDAR\r\n\
+                 --b1--\r\n"
+            );
+            parse_body(raw.as_bytes()).calendar.is_some()
+        };
+
+        assert!(with("application/ics", "invite"));
+        assert!(with("application/octet-stream", "Trip.ICS"));
+        assert!(!with("application/octet-stream", "data.csv"));
+        assert_eq!(
+            parse_body(b"From: a@example.com\r\n\r\nbody").calendar,
+            None
+        );
     }
 
     #[test]

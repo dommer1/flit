@@ -771,6 +771,7 @@ pub async fn set_body(
     images: &[InlineImage],
     attachments: &[AttachmentMeta],
     auth: Option<&AuthResults>,
+    calendar: Option<&str>,
 ) -> Result<(), AppError> {
     // why .ok() instead of ?: a verdict that somehow fails to serialize
     // must not lose the whole body write.
@@ -824,6 +825,18 @@ pub async fn set_body(
         .execute(pool)
         .await?;
     }
+    // Same reasoning for the calendar part.
+    sqlx::query("DELETE FROM message_calendars WHERE message_id = ?")
+        .bind(message_id)
+        .execute(pool)
+        .await?;
+    if let Some(ics) = calendar {
+        sqlx::query("INSERT INTO message_calendars (message_id, ics) VALUES (?, ?)")
+            .bind(message_id)
+            .bind(ics)
+            .execute(pool)
+            .await?;
+    }
     // Same reasoning: attachment metadata always mirrors the cached body.
     sqlx::query("DELETE FROM message_attachments WHERE message_id = ?")
         .bind(message_id)
@@ -843,6 +856,15 @@ pub async fn set_body(
         .await?;
     }
     Ok(())
+}
+
+/// The iCalendar part cached with a message's body, if it has one.
+pub async fn calendar(pool: &SqlitePool, message_id: i64) -> Result<Option<String>, AppError> {
+    let ics = sqlx::query_scalar("SELECT ics FROM message_calendars WHERE message_id = ?")
+        .bind(message_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(ics)
 }
 
 /// Attachment metadata of one cached message, in part order.
@@ -1892,6 +1914,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -1979,6 +2002,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -2016,6 +2040,7 @@ mod tests {
             "see cv",
             &[],
             &[file],
+            None,
             None,
         )
         .await
@@ -2842,7 +2867,7 @@ mod tests {
         let row_id = list(&pool, Some(id), "INBOX", None).await.unwrap()[0].id;
 
         // e.g. an attachment-only message: the parser yields no text or html.
-        set_body(&pool, row_id, None, None, "", &[], &[], None)
+        set_body(&pool, row_id, None, None, "", &[], &[], None, None)
             .await
             .unwrap();
 
@@ -2871,9 +2896,19 @@ mod tests {
         assert!(has_missing_bodies(&pool, id).await.unwrap());
 
         let row_id = list(&pool, Some(id), "Archive", None).await.unwrap()[0].id;
-        set_body(&pool, row_id, Some("text"), None, "text", &[], &[], None)
-            .await
-            .unwrap();
+        set_body(
+            &pool,
+            row_id,
+            Some("text"),
+            None,
+            "text",
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         assert!(!has_missing_bodies(&pool, id).await.unwrap());
     }
 
@@ -2900,9 +2935,19 @@ mod tests {
             .find(|m| m.subject == "Cached")
             .unwrap()
             .id;
-        set_body(&pool, cached_id, Some("text"), None, "text", &[], &[], None)
-            .await
-            .unwrap();
+        set_body(
+            &pool,
+            cached_id,
+            Some("text"),
+            None,
+            "text",
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let missing = uids_missing_body(&pool, id, "INBOX", 10).await.unwrap();
         let uids: Vec<i64> = missing.iter().map(|m| m.uid).collect();
@@ -2939,9 +2984,19 @@ mod tests {
         let next = uids_missing_body(&pool, id, "INBOX", 1).await.unwrap();
         assert_eq!(next[0].uid, 1);
         let old_id = next[0].id;
-        set_body(&pool, old_id, Some("text"), None, "text", &[], &[], None)
-            .await
-            .unwrap();
+        set_body(
+            &pool,
+            old_id,
+            Some("text"),
+            None,
+            "text",
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .await
+        .unwrap();
         // Only the skipped one is left: nothing more to prefetch.
         assert!(!has_missing_bodies(&pool, id).await.unwrap());
     }
@@ -2974,6 +3029,7 @@ mod tests {
                 "plain text",
                 std::slice::from_ref(&logo),
                 &[],
+                None,
                 None,
             )
             .await
@@ -3013,9 +3069,19 @@ mod tests {
         touch_html(&pool, old, 0).await.unwrap();
         drop_stale_html(&pool, 1).await.unwrap();
 
-        set_body(&pool, old, Some("t"), Some("<p>h</p>"), "t", &[], &[], None)
-            .await
-            .unwrap();
+        set_body(
+            &pool,
+            old,
+            Some("t"),
+            Some("<p>h</p>"),
+            "t",
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .await
+        .unwrap();
 
         let body = get_body(&pool, old).await.unwrap();
         assert_eq!(body.body_html.as_deref(), Some("<p>h</p>"));
@@ -3053,9 +3119,19 @@ mod tests {
         .await
         .unwrap();
         for row in uids_missing_body(&pool, id, "INBOX", 10).await.unwrap() {
-            set_body(&pool, row.id, Some("text"), None, "text", &[], &[], None)
-                .await
-                .unwrap();
+            set_body(
+                &pool,
+                row.id,
+                Some("text"),
+                None,
+                "text",
+                &[],
+                &[],
+                None,
+                None,
+            )
+            .await
+            .unwrap();
         }
 
         let missing = uids_missing_body(&pool, id, "All Mail", 10).await.unwrap();
@@ -3135,6 +3211,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3176,6 +3253,7 @@ mod tests {
             &[],
             &[],
             Some(&auth),
+            None,
         )
         .await
         .unwrap();
@@ -3213,6 +3291,7 @@ mod tests {
             &[photo],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3233,6 +3312,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3252,11 +3332,55 @@ mod tests {
             }],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
         delete_by_id(&pool, message_id).await.unwrap();
         let orphans: i64 = sqlx::query_scalar("SELECT count(*) FROM message_images")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(orphans, 0);
+    }
+
+    #[tokio::test]
+    async fn set_body_keeps_the_calendar_part_until_a_refetch_finds_none() {
+        let pool = test_pool().await;
+        let id = account(&pool, "Personal").await;
+        upsert_headers(
+            &pool,
+            id,
+            "INBOX",
+            &[header(1, "Invite", "2026-07-08T00:00:00Z", false)],
+        )
+        .await
+        .unwrap();
+        let message_id = list(&pool, Some(id), "INBOX", None).await.unwrap()[0].id;
+        assert_eq!(calendar(&pool, message_id).await.unwrap(), None);
+
+        let store = |ics: Option<&'static str>| {
+            let pool = pool.clone();
+            async move {
+                set_body(&pool, message_id, Some(""), None, "", &[], &[], None, ics)
+                    .await
+                    .unwrap();
+            }
+        };
+        store(Some("BEGIN:VCALENDAR")).await;
+        store(Some("BEGIN:VCALENDAR\nEND:VCALENDAR")).await;
+        assert_eq!(
+            calendar(&pool, message_id).await.unwrap().as_deref(),
+            Some("BEGIN:VCALENDAR\nEND:VCALENDAR")
+        );
+
+        store(None).await;
+        assert_eq!(calendar(&pool, message_id).await.unwrap(), None);
+
+        // And it goes with its message.
+        store(Some("BEGIN:VCALENDAR")).await;
+        delete_by_id(&pool, message_id).await.unwrap();
+        let orphans: i64 = sqlx::query_scalar("SELECT count(*) FROM message_calendars")
             .fetch_one(&pool)
             .await
             .unwrap();
@@ -3301,6 +3425,7 @@ mod tests {
             &[],
             &[pdf],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3333,6 +3458,7 @@ mod tests {
             "see file",
             &[],
             &[],
+            None,
             None,
         )
         .await
@@ -3398,7 +3524,7 @@ mod tests {
             content_type: "application/zip".to_string(),
             size: 10,
         };
-        set_body(&pool, message_id, None, None, "", &[], &[meta], None)
+        set_body(&pool, message_id, None, None, "", &[], &[meta], None, None)
             .await
             .unwrap();
 
@@ -3580,6 +3706,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3643,6 +3770,7 @@ mod tests {
             "Just prose here",
             &[],
             &[],
+            None,
             None,
         )
         .await
@@ -3727,6 +3855,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         )
         .await
         .unwrap();
@@ -3741,6 +3870,7 @@ mod tests {
             fine_body,
             &[],
             &[],
+            None,
             None,
         )
         .await

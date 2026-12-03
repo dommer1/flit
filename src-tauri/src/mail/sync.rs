@@ -424,6 +424,7 @@ pub async fn prefetch_bodies(
                 &parsed.images,
                 &parsed.attachments,
                 parsed.auth.as_ref(),
+                parsed.calendar.as_deref(),
             )
             .await?;
             cached += 1;
@@ -564,6 +565,7 @@ pub async fn fetch_body_into_cache(
         &parsed.images,
         &parsed.attachments,
         parsed.auth.as_ref(),
+        parsed.calendar.as_deref(),
     )
     .await?;
     Ok(parsed)

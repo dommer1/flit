@@ -215,8 +215,8 @@ pub async fn thread_bodies(
     let _t = timing::start("cmd::thread_bodies");
     let thread = storage::messages::thread_of(&state.pool, message_id).await?;
 
-    // Members to download, grouped by the folder to select: those with no
-    // cached body yet, and those whose HTML retention dropped.
+    // Members to download, grouped by the folder to select (see
+    // needs_download).
     let mut missing: std::collections::BTreeMap<String, Vec<(i64, i64)>> = Default::default();
     let mut fetch_account = None;
     // True when some member has nothing cached at all — then a failed
@@ -224,9 +224,8 @@ pub async fn thread_bodies(
     let mut must_fetch = false;
     for header in &thread {
         let row = storage::messages::get_body(&state.pool, header.id).await?;
-        let empty = row.body_text.is_none() && row.body_html.is_none();
-        if empty || row.html_dropped {
-            must_fetch |= empty;
+        if needs_download(&row) {
+            must_fetch |= row.body_text.is_none() && row.body_html.is_none();
             fetch_account = Some(row.account_id);
             missing
                 .entry(row.mailbox)
@@ -303,6 +302,15 @@ pub async fn thread_bodies(
     Ok(bodies)
 }
 
+/// Whether a conversation member must be (re)downloaded: nothing cached,
+/// its HTML dropped by retention, or cached before the part metadata a
+/// newer build reads (attachments, the calendar).
+fn needs_download(row: &storage::messages::BodyRow) -> bool {
+    (row.body_text.is_none() && row.body_html.is_none())
+        || row.html_dropped
+        || !row.attachments_scanned
+}
+
 /// Download and cache the bodies listed in `missing` (folder → (row id,
 /// uid)) over one session, one SELECT per folder.
 async fn download_thread_bodies(
@@ -331,6 +339,7 @@ async fn download_thread_bodies(
                 &parsed.images,
                 &parsed.attachments,
                 parsed.auth.as_ref(),
+                parsed.calendar.as_deref(),
             )
             .await?;
         }
@@ -451,6 +460,28 @@ pub(crate) fn render_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conversation_refetches_what_is_missing_dropped_or_unscanned() {
+        let row = |text: Option<&str>, html_dropped, attachments_scanned| {
+            needs_download(&storage::messages::BodyRow {
+                account_id: 1,
+                mailbox: "INBOX".to_string(),
+                uid: 1,
+                body_text: text.map(str::to_string),
+                body_html: None,
+                attachments_scanned,
+                auth_results: None,
+                from_addr: String::new(),
+                html_dropped,
+            })
+        };
+
+        assert!(row(None, false, false));
+        assert!(row(Some("t"), true, true));
+        assert!(row(Some("t"), false, false));
+        assert!(!row(Some("t"), false, true));
+    }
 
     #[test]
     fn a_rendered_body_names_the_language_of_its_own_text() {

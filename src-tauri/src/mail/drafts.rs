@@ -66,6 +66,7 @@ pub async fn save_draft(
             &parsed.images,
             &parsed.attachments,
             parsed.auth.as_ref(),
+            parsed.calendar.as_deref(),
         )
         .await?;
     }
