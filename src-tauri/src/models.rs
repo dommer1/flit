@@ -850,10 +850,26 @@ pub struct Invite {
     pub time: Option<InviteTime>,
     /// Part of a repeating series.
     pub recurring: bool,
+    /// The place, unless it is nothing but `link`.
+    pub location: Option<String>,
+    /// Where to join or read more — always http(s).
+    pub link: Option<InviteLink>,
+    /// Plain text, capped.
+    pub description: Option<String>,
     pub organizer: Option<InvitePerson>,
     /// The people invited; rooms and equipment are left out. In a reply,
     /// the one who answers.
     pub attendees: Vec<InvitePerson>,
+}
+
+/// The invite's link, with the host it really leads to.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteLink {
+    pub url: String,
+    pub host: String,
+    /// A known video-call host: offered as "Join".
+    pub meeting: bool,
 }
 
 /// The organizer or one guest of an invite.

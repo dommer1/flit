@@ -2,7 +2,8 @@
 //! card the viewer shows above the body.
 //!
 //! SECURITY: everything here is sender-controlled. It leaves this module as
-//! plain strings the frontend renders as text — never as HTML.
+//! plain strings the frontend renders as text — never as HTML — and the one
+//! link it offers is http(s), named by its real host.
 
 use calcard::common::timezone::Tz;
 use calcard::icalendar::timezone::TzResolver;
@@ -13,12 +14,28 @@ use calcard::icalendar::{
     ICalendarValue,
 };
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta, TimeZone};
+use tauri::Url;
 
-use crate::models::{Invite, InviteMethod, InvitePerson, InviteStatus, InviteTime};
+use crate::models::{Invite, InviteLink, InviteMethod, InvitePerson, InviteStatus, InviteTime};
 
 /// A larger calendar part is no invite worth a card (a whole-calendar
 /// export, say) — it stays a plain attachment.
 const MAX_ICS_BYTES: usize = 256 * 1024;
+
+/// Longest description the card gets, in characters.
+const MAX_DESCRIPTION_CHARS: usize = 4000;
+
+/// Domains whose links are calls: the card offers "Join" for these.
+const MEETING_HOSTS: &[&str] = &[
+    "meet.google.com",
+    "teams.microsoft.com",
+    "teams.live.com",
+    "zoom.us",
+    "zoom.com",
+    "webex.com",
+    "meet.jit.si",
+    "whereby.com",
+];
 
 /// Read the invite out of one calendar part; None when it holds no single
 /// event.
@@ -29,8 +46,15 @@ pub fn parse(ics: &str) -> Option<Invite> {
     let calendar = ICalendar::parse(ics).ok()?;
     let event = the_event(&calendar)?;
     let method = method(&calendar);
+    let description = text(event, &ICalendarProperty::Description);
+    let location = text(event, &ICalendarProperty::Location);
+    let link = call_link(event, location.as_deref(), description.as_deref());
     Some(Invite {
         method,
+        // A place that is only the link would be said twice.
+        location: location.filter(|place| link.as_ref().is_none_or(|link| link.url != *place)),
+        description: description.as_deref().and_then(readable),
+        link,
         cancelled: method == InviteMethod::Cancel
             || matches!(event.status(), Some(ICalendarStatus::Cancelled)),
         title: text(event, &ICalendarProperty::Summary).unwrap_or_default(),
@@ -45,6 +69,96 @@ pub fn parse(ics: &str) -> Option<Invite> {
             .filter_map(person)
             .collect(),
     })
+}
+
+/// The link to join by: what the organizer's calendar names as the
+/// conference, else a place or event URL, else a known call link in the text.
+fn call_link(
+    event: &ICalendarComponent,
+    location: Option<&str>,
+    description: Option<&str>,
+) -> Option<InviteLink> {
+    let extension = |name: &str| {
+        event
+            .entries
+            .iter()
+            .find(|entry| entry.name.as_str().eq_ignore_ascii_case(name))
+            .and_then(|entry| entry.values.first())
+            .and_then(|value| value.as_text())
+    };
+    let named = [
+        extension("X-GOOGLE-CONFERENCE"),
+        extension("X-MICROSOFT-SKYPETEAMSMEETINGURL"),
+        location,
+        event
+            .property(&ICalendarProperty::Url)
+            .and_then(|entry| entry.values.first())
+            .and_then(|value| value.as_text()),
+    ];
+    named.into_iter().flatten().find_map(web_link).or_else(|| {
+        // why only call links from free text: a description is full of
+        // signatures and help pages that are not the way in.
+        description?
+            .split(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
+            .map(|word| word.trim_end_matches(['.', ',', ';', ')', ']']))
+            .filter_map(web_link)
+            .find(|link| link.meeting)
+    })
+}
+
+/// An http(s) URL with its host, or nothing.
+fn web_link(candidate: &str) -> Option<InviteLink> {
+    let candidate = candidate.trim();
+    let url = Url::parse(candidate).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    // why from the parser, not the text: "https://teams.microsoft.com@evil"
+    // goes to evil, and the card must say so.
+    let host = url.host_str()?.to_string();
+    let meeting = MEETING_HOSTS.iter().any(|known| {
+        host.strip_suffix(known)
+            .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with('.'))
+    });
+    Some(InviteLink {
+        url: candidate.to_string(),
+        host,
+        meeting,
+    })
+}
+
+/// A description as short plain text.
+fn readable(raw: &str) -> Option<String> {
+    // Google keeps rich text as HTML inside the property.
+    let looks_html = [
+        "<br", "<p>", "<p ", "<a ", "<div", "<b>", "<ul", "<span", "<html",
+    ]
+    .iter()
+    .any(|tag| raw.contains(tag));
+    let plain = if looks_html {
+        mail_parser::decoders::html::html_to_text(raw)
+    } else {
+        raw.to_string()
+    };
+
+    // Google fences its own "Join with Google Meet / do not edit" block with
+    // "-::~:~::~" lines; the card already has the link.
+    let mut fenced = false;
+    let mut kept: Vec<&str> = Vec::new();
+    for line in plain.lines().map(str::trim_end) {
+        if line.trim_start().starts_with("-::~") {
+            fenced = !fenced;
+            continue;
+        }
+        // Runs of blank lines collapse into one.
+        let repeats_blank = line.is_empty() && kept.last().is_none_or(|l| l.is_empty());
+        if !fenced && !repeats_blank {
+            kept.push(line);
+        }
+    }
+    let joined = kept.join("\n");
+    let short: String = joined.trim().chars().take(MAX_DESCRIPTION_CHARS).collect();
+    (!short.is_empty()).then_some(short)
 }
 
 /// An ORGANIZER or ATTENDEE; None when it carries no mail address.
@@ -253,7 +367,7 @@ fn time(zones: &TzResolver<&str>, event: &ICalendarComponent) -> Option<InviteTi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{InviteMethod, InvitePerson, InviteStatus, InviteTime};
+    use crate::models::{InviteLink, InviteMethod, InvitePerson, InviteStatus, InviteTime};
 
     /// What Exchange sends (names and addresses made up).
     const EXCHANGE: &str = include_str!("testdata/exchange_invite.ics");
@@ -453,6 +567,106 @@ mod tests {
             ]
         );
         assert_eq!(invite.organizer, None);
+    }
+
+    fn link(url: &str, host: &str, meeting: bool) -> Option<InviteLink> {
+        Some(InviteLink {
+            url: url.to_string(),
+            host: host.to_string(),
+            meeting,
+        })
+    }
+
+    #[test]
+    fn blank_place_and_description_are_none() {
+        // Exchange writes both properties even when it has nothing to say.
+        let invite = parse(&EXCHANGE.replace('\n', "\r\n")).unwrap();
+
+        assert_eq!(invite.location, None);
+        assert_eq!(invite.description, None);
+        assert_eq!(invite.link, None);
+    }
+
+    #[test]
+    fn the_call_link_comes_from_the_conference_property_place_or_text() {
+        let of = |lines: &str| parse(&event(lines)).unwrap();
+
+        let google = of("X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij\n\
+                         LOCATION:Room 2");
+        assert_eq!(
+            google.link,
+            link(
+                "https://meet.google.com/abc-defg-hij",
+                "meet.google.com",
+                true
+            )
+        );
+        assert_eq!(google.location.as_deref(), Some("Room 2"));
+
+        // A place that is only the link is not shown twice.
+        let place = of("LOCATION:https://us02web.zoom.us/j/123");
+        assert_eq!(
+            place.link,
+            link("https://us02web.zoom.us/j/123", "us02web.zoom.us", true)
+        );
+        assert_eq!(place.location, None);
+
+        let teams = of("DESCRIPTION:Help: https://example.com/help\\n\
+                        Join <https://teams.microsoft.com/l/meetup-join/19%3a>.");
+        assert_eq!(
+            teams.link,
+            link(
+                "https://teams.microsoft.com/l/meetup-join/19%3a",
+                "teams.microsoft.com",
+                true
+            )
+        );
+
+        // The event's own URL is offered, but not called a meeting.
+        assert_eq!(
+            of("URL:https://example.com/event/7").link,
+            link("https://example.com/event/7", "example.com", false)
+        );
+    }
+
+    #[test]
+    fn only_web_links_are_offered_and_the_host_is_the_real_one() {
+        let of = |lines: &str| parse(&event(lines)).unwrap().link;
+
+        assert_eq!(of("URL:javascript:alert(1)"), None);
+        assert_eq!(of("X-GOOGLE-CONFERENCE:file:///etc/passwd"), None);
+        assert_eq!(
+            of("LOCATION:https://teams.microsoft.com@evil.example/x"),
+            link(
+                "https://teams.microsoft.com@evil.example/x",
+                "evil.example",
+                false
+            )
+        );
+        // A lookalike domain is no meeting host.
+        assert_eq!(of("DESCRIPTION:https://notzoom.us/j/1"), None);
+    }
+
+    #[test]
+    fn the_description_is_plain_text_without_googles_footer() {
+        let of = |lines: &str| parse(&event(lines)).unwrap().description;
+
+        assert_eq!(
+            of("DESCRIPTION:Agenda\\n\\n\\n\\n- budget\\n\\n\
+                -::~:~::~:~:~:~::~:~::-\\nJoin with Google Meet: https://meet.google.com/x\\n\
+                Please do not edit this section.\\n-::~:~::~:~:~:~::~:~::-\\n")
+            .as_deref(),
+            Some("Agenda\n\n- budget")
+        );
+        // Google keeps the organizer's rich text as HTML.
+        let rich =
+            of("DESCRIPTION:<p>Hello <b>all</b></p><br><a href=\"https://x.example\">doc</a>")
+                .unwrap();
+        assert!(!rich.contains('<'), "{rich}");
+        assert!(rich.contains("Hello all"), "{rich}");
+
+        let long = of(&format!("DESCRIPTION:{}", "ž".repeat(5000))).unwrap();
+        assert_eq!(long.chars().count(), 4000);
     }
 
     #[test]
