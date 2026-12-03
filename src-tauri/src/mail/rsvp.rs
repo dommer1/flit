@@ -30,6 +30,49 @@ pub struct Rsvp {
     pub title: String,
 }
 
+/// What the reply mail says.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    pub subject: String,
+    /// For a person reading it; calendars act on `ics`.
+    pub text: String,
+    pub ics: String,
+}
+
+/// The answer to `rsvp`, from the person called `name` (may be blank).
+pub fn answer(
+    ics: &str,
+    rsvp: &Rsvp,
+    name: &str,
+    response: InviteResponse,
+    now: i64,
+) -> Option<Answer> {
+    let who = match name.trim() {
+        "" => &rsvp.attendee,
+        name => name,
+    };
+    let (label, verb) = match response {
+        InviteResponse::Accepted => ("Accepted", "accepted"),
+        InviteResponse::Tentative => ("Tentative", "tentatively accepted"),
+        InviteResponse::Declined => ("Declined", "declined"),
+    };
+    // why: a summary may hold line breaks, a subject may not.
+    let title: String = rsvp
+        .title
+        .split(|c: char| c.is_control() || c == ' ')
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(Answer {
+        subject: match title.as_str() {
+            "" => format!("{label}: Invitation"),
+            title => format!("{label}: {title}"),
+        },
+        text: format!("{who} has {verb} this invitation."),
+        ics: reply_ics(ics, rsvp, name, response, now)?,
+    })
+}
+
 /// Whether this calendar asks one of `own` addresses for an answer.
 pub fn target(ics: &str, own: &[String]) -> Option<Rsvp> {
     let calendar = invite::read(ics)?;
@@ -354,6 +397,43 @@ mod tests {
         assert!(reply.contains("PARTSTAT=DECLINED"), "{reply}");
         // No name, no CN.
         assert!(!reply.contains("CN="), "{reply}");
+    }
+
+    #[test]
+    fn the_answer_says_in_words_what_the_calendar_says() {
+        let rsvp = target(&exchange(), &own(&["me@example.org"])).unwrap();
+        let say = |name, response| answer(&exchange(), &rsvp, name, response, NOW).unwrap();
+
+        let yes = say("Janko Hraško", InviteResponse::Accepted);
+        assert_eq!(yes.subject, "Accepted: Stretnutie s klientom - nepovinné");
+        assert_eq!(yes.text, "Janko Hraško has accepted this invitation.");
+        assert!(yes.ics.contains("PARTSTAT=ACCEPTED"), "{}", yes.ics);
+
+        // A nameless account goes by its address.
+        let no = say("  ", InviteResponse::Declined);
+        assert_eq!(no.subject, "Declined: Stretnutie s klientom - nepovinné");
+        assert_eq!(no.text, "me@example.org has declined this invitation.");
+
+        let maybe = say("", InviteResponse::Tentative);
+        assert!(maybe.subject.starts_with("Tentative: "));
+        assert_eq!(
+            maybe.text,
+            "me@example.org has tentatively accepted this invitation."
+        );
+    }
+
+    #[test]
+    fn the_subject_is_one_line_even_without_a_title() {
+        let subject = |lines: &str| {
+            let ics = request(lines);
+            let rsvp = target(&ics, &own(&["me@example.org"])).unwrap();
+            answer(&ics, &rsvp, "", InviteResponse::Accepted, NOW)
+                .unwrap()
+                .subject
+        };
+
+        assert_eq!(subject("SUMMARY:a\\nb"), "Accepted: a b");
+        assert_eq!(subject("SEQUENCE:0"), "Accepted: Invitation");
     }
 
     #[test]

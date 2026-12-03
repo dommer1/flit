@@ -10,6 +10,7 @@ use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executo
 
 use crate::auth::Credential;
 use crate::error::AppError;
+use crate::mail::rsvp::Answer;
 use crate::models::{AttachmentRef, OutgoingMessage};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -125,13 +126,7 @@ pub async fn build_message(
     from_email: &str,
     outgoing: &OutgoingMessage,
 ) -> Result<Message, AppError> {
-    let address: Address = from_email
-        .parse()
-        .map_err(|e| AppError::Smtp(format!("invalid from address: {e}")))?;
-    // why Mailbox::new, not parsing "Name <addr>": a display name containing
-    // commas or quotes must never corrupt the header — lettre encodes it.
-    let name = from_name.trim();
-    let from = Mailbox::new((!name.is_empty()).then(|| name.to_string()), address);
+    let from = sender_mailbox(from_name, from_email)?;
     let to = parse_recipients(&outgoing.to, "to")?;
     if to.is_empty() {
         return Err(AppError::Smtp("no recipient given".to_string()));
@@ -214,6 +209,54 @@ pub async fn build_message(
     builder
         .multipart(parts)
         .map_err(|e| AppError::Smtp(e.to_string()))
+}
+
+/// The mail carrying an invite answer (iMIP, RFC 6047): a line for a person
+/// and the calendar part the organizer's calendar acts on, to the organizer
+/// alone. `in_reply_to` is the invite's Message-ID, empty when it had none.
+pub fn build_invite_reply(
+    from_name: &str,
+    from_email: &str,
+    organizer: &str,
+    in_reply_to: &str,
+    answer: &Answer,
+) -> Result<Message, AppError> {
+    let organizer: Address = organizer
+        .parse()
+        .map_err(|e| AppError::Smtp(format!("invalid organizer address: {e}")))?;
+    let mut builder = Message::builder()
+        .from(sender_mailbox(from_name, from_email)?)
+        .to(Mailbox::new(None, organizer))
+        .subject(&answer.subject);
+    if !in_reply_to.is_empty() {
+        builder = builder.in_reply_to(format!("<{in_reply_to}>"));
+    }
+    let calendar = ContentType::parse("text/calendar; method=REPLY; charset=UTF-8")
+        .map_err(|e| AppError::Smtp(e.to_string()))?;
+    builder
+        .multipart(
+            MultiPart::alternative()
+                .singlepart(SinglePart::plain(answer.text.clone()))
+                .singlepart(
+                    SinglePart::builder()
+                        .header(calendar)
+                        .body(answer.ics.clone()),
+                ),
+        )
+        .map_err(|e| AppError::Smtp(e.to_string()))
+}
+
+fn sender_mailbox(name: &str, email: &str) -> Result<Mailbox, AppError> {
+    let address: Address = email
+        .parse()
+        .map_err(|e| AppError::Smtp(format!("invalid from address: {e}")))?;
+    // why Mailbox::new, not parsing "Name <addr>": a display name containing
+    // commas or quotes must never corrupt the header — lettre encodes it.
+    let name = name.trim();
+    Ok(Mailbox::new(
+        (!name.is_empty()).then(|| name.to_string()),
+        address,
+    ))
 }
 
 /// Read one attachment from disk into a MIME part, keeping the running
@@ -401,6 +444,57 @@ mod tests {
         assert!(raw.contains("To: alice@example.com"));
         assert!(raw.contains("Subject: Hello"));
         assert!(raw.contains("Hi there"));
+    }
+
+    #[test]
+    fn an_invite_answer_is_a_line_of_text_and_a_calendar_reply() {
+        let answer = Answer {
+            subject: "Accepted: Budget".to_string(),
+            text: "Me has accepted this invitation.".to_string(),
+            ics: "BEGIN:VCALENDAR\r\nMETHOD:REPLY\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:1\r\n\
+                  END:VEVENT\r\nEND:VCALENDAR\r\n"
+                .to_string(),
+        };
+        let build = |in_reply_to| {
+            build_invite_reply(
+                "Me",
+                "me@example.org",
+                "boss@example.com",
+                in_reply_to,
+                &answer,
+            )
+            .unwrap()
+        };
+
+        let message = build("invite@example.com");
+
+        let to: Vec<String> = message
+            .envelope()
+            .to()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert_eq!(to, ["boss@example.com"]);
+        let raw = String::from_utf8(message.formatted()).unwrap();
+        assert!(raw.contains("<me@example.org>"), "{raw}");
+        assert!(raw.contains("Subject: Accepted: Budget"), "{raw}");
+        assert!(raw.contains("In-Reply-To: <invite@example.com>"), "{raw}");
+        assert!(raw.contains("multipart/alternative"), "{raw}");
+        assert!(
+            raw.contains("Content-Type: text/calendar; method=REPLY; charset=utf-8"),
+            "{raw}"
+        );
+        // Read back the way a receiving client would.
+        let read = crate::mail::parse::parse_body(raw.as_bytes());
+        assert_eq!(
+            read.text.as_deref().map(str::trim),
+            Some("Me has accepted this invitation.")
+        );
+        let invite = crate::mail::invite::parse(&read.calendar.unwrap()).unwrap();
+        assert_eq!(invite.method, crate::models::InviteMethod::Reply);
+
+        let unthreaded = String::from_utf8(build("").formatted()).unwrap();
+        assert!(!unthreaded.contains("In-Reply-To:"), "{unthreaded}");
     }
 
     #[tokio::test]
