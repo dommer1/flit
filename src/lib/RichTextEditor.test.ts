@@ -1,5 +1,15 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/svelte";
+
+vi.mock("./api", () => ({
+  signaturePreview: vi.fn(async (html: string) => ({
+    html,
+    srcdoc: html,
+    blockedImages: 0,
+  })),
+}));
+
+import { signatureBlock } from "./htmlSignature";
 import RichTextEditor from "./RichTextEditor.svelte";
 
 it("renders the initial text as editable content", async () => {
@@ -97,4 +107,30 @@ it("offers a button that removes formatting", async () => {
   const box = screen.getByRole("textbox", { name: "Message body" });
   expect(box.querySelector("ul")).toBeNull();
   expect(box).toHaveTextContent("pasted");
+});
+
+it("hands out a signature block written out, and swaps it whole", async () => {
+  let html = "";
+  const first = signatureBlock("<table><tbody><tr><td>one</td></tr></tbody></table>");
+  const second = signatureBlock("<table><tbody><tr><td>two</td></tr></tbody></table>");
+  const { component } = render(RichTextEditor, {
+    props: {
+      initialHtml: `<p>Ahoj</p><p></p>${first}`,
+      get html() {
+        return html;
+      },
+      set html(value: string) {
+        html = value;
+      },
+    },
+  });
+  await waitFor(() => expect(html).toContain(first));
+  // On screen it is the sandboxed preview, nothing else.
+  const frame = await screen.findByTitle("Signature preview");
+  expect(frame).toHaveAttribute("sandbox", "allow-same-origin");
+
+  component.swapBlock(first, second);
+
+  await waitFor(() => expect(html).toContain(second));
+  expect(html).not.toContain("one");
 });

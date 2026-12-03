@@ -6,6 +6,7 @@ import { Fragment, Slice } from "@tiptap/pm/model";
 import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { liftTarget } from "@tiptap/pm/transform";
 import StarterKit from "@tiptap/starter-kit";
+import { HtmlSignature } from "./htmlSignature";
 
 // SECURITY: the compose editor may hold an expanded reply-quote — images
 // are limited to the message's own inline forms (data:/cid:). A remote
@@ -114,6 +115,7 @@ export const CORE_OPTIONS: EditorOptions["coreExtensionOptions"] = {
 export const EXTENSIONS = [
   StarterKit.configure({ link: { openOnClick: false } }),
   InlineImage,
+  HtmlSignature,
   RemoveFormatting,
   PlainTextLines,
 ];

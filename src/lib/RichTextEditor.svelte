@@ -6,6 +6,7 @@
     EXTENSIONS,
     removeFormatting,
   } from "./editorExtensions";
+  import { messageHtml } from "./htmlSignature";
   import { quotedPlainText, textToHtml } from "./richtext";
 
   /** Any HTML → the exact string this editor's getHTML() would produce for
@@ -43,7 +44,7 @@
     // why not getText: it flattens blockquotes silently — an expanded
     // reply-quote must keep its "> " markers in the fallback text.
     text = quotedPlainText(editor.getJSON());
-    html = editor.isEmpty ? "" : editor.getHTML();
+    html = editor.isEmpty ? "" : messageHtml(editor);
   }
 
   onMount(() => {
@@ -248,5 +249,17 @@
 
   .content :global(.tiptap img) {
     max-width: 100%;
+  }
+
+  /* An HTML signature is one block: selected and deleted as a whole. */
+  .content :global(.tiptap .signature-block) {
+    flex-shrink: 0;
+    margin: 4px 0;
+    border-radius: 6px;
+    outline: 2px solid transparent;
+  }
+
+  .content :global(.tiptap .signature-block.ProseMirror-selectednode) {
+    outline-color: var(--accent);
   }
 </style>

@@ -10,6 +10,7 @@ export function escapeHtml(line: string): string {
 interface ContentNode {
   type?: string;
   text?: string;
+  attrs?: Record<string, unknown>;
   content?: ContentNode[];
 }
 
@@ -38,11 +39,18 @@ function blockLines(node: ContentNode, depth: number): string[] {
   for (const child of node.content ?? []) {
     if (child.type === "blockquote") {
       lines.push(...blockLines(child, depth + 1));
-    } else if (TEXT_BLOCKS.has(child.type ?? "")) {
+    } else if (
+      TEXT_BLOCKS.has(child.type ?? "") ||
+      child.type === "htmlSignature"
+    ) {
       const prefix = "> ".repeat(depth);
       // A hard break inside a paragraph is still a line — each piece gets
       // the quote prefix of its block.
-      for (const piece of inlineText(child).split("\n")) {
+      const text =
+        child.type === "htmlSignature"
+          ? htmlToPlainText(String(child.attrs?.html ?? ""))
+          : inlineText(child);
+      for (const piece of text.split("\n")) {
         lines.push((prefix + piece).trimEnd());
       }
     } else {
@@ -62,6 +70,39 @@ function inlineText(node: ContentNode): string {
           : inlineText(child),
     )
     .join("");
+}
+
+/** Elements that start and end a line of their own. */
+const LINE_ELEMENTS = new Set(
+  "ADDRESS BLOCKQUOTE DIV H1 H2 H3 H4 H5 H6 HR LI OL P TABLE TR UL".split(" "),
+);
+
+/** The text of an HTML fragment, line by line as it would read — an HTML
+ * signature's part of the plain-text body. Blank lines are dropped: mail
+ * markup is full of empty spacer elements. */
+export function htmlToPlainText(html: string): string {
+  // An inert document: nothing in it loads or runs.
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  let text = "";
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      text += (node.textContent ?? "").replace(/\s+/g, " ");
+      return;
+    }
+    if (node.nodeName === "BR") text += "\n";
+    const ownLine = LINE_ELEMENTS.has(node.nodeName);
+    if (ownLine) text += "\n";
+    node.childNodes.forEach(walk);
+    // Cells of one row read side by side.
+    if (node.nodeName === "TD" || node.nodeName === "TH") text += " ";
+    if (ownLine) text += "\n";
+  };
+  walk(parsed.body);
+  return text
+    .split("\n")
+    .map((line) => line.replace(/ +/g, " ").trim())
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**
