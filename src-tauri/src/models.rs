@@ -897,6 +897,16 @@ pub struct InvitePerson {
     pub optional: bool,
 }
 
+/// The user's own answer to an invite.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(rename_all = "lowercase")]
+pub enum InviteResponse {
+    Accepted,
+    Tentative,
+    Declined,
+}
+
 /// A guest's answer (the PARTSTAT).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

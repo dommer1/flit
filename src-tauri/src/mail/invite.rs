@@ -40,10 +40,7 @@ const MEETING_HOSTS: &[&str] = &[
 /// Read the invite out of one calendar part; None when it holds no single
 /// event.
 pub fn parse(ics: &str) -> Option<Invite> {
-    if ics.len() > MAX_ICS_BYTES {
-        return None;
-    }
-    let calendar = ICalendar::parse(ics).ok()?;
+    let calendar = read(ics)?;
     let event = the_event(&calendar)?;
     let method = method(&calendar);
     let description = text(event, &ICalendarProperty::Description);
@@ -69,6 +66,14 @@ pub fn parse(ics: &str) -> Option<Invite> {
             .filter_map(person)
             .collect(),
     })
+}
+
+/// The calendar of a part worth reading as an invite.
+pub(super) fn read(ics: &str) -> Option<ICalendar> {
+    if ics.len() > MAX_ICS_BYTES {
+        return None;
+    }
+    ICalendar::parse(ics).ok()
 }
 
 /// The link to join by: what the organizer's calendar names as the
@@ -164,7 +169,7 @@ fn readable(raw: &str) -> Option<String> {
 }
 
 /// An ORGANIZER or ATTENDEE; None when it carries no mail address.
-fn person(entry: &ICalendarEntry) -> Option<InvitePerson> {
+pub(super) fn person(entry: &ICalendarEntry) -> Option<InvitePerson> {
     let address = entry.values.first()?.as_text()?;
     let email = address
         .get(..7)
@@ -222,7 +227,7 @@ fn is_room(entry: &ICalendarEntry) -> bool {
 /// The one event an invite is about. A series with changed instances has
 /// several VEVENTs under one UID — the master (no RECURRENCE-ID) describes
 /// it. Several different UIDs make a calendar export, not an invite.
-fn the_event(calendar: &ICalendar) -> Option<&ICalendarComponent> {
+pub(super) fn the_event(calendar: &ICalendar) -> Option<&ICalendarComponent> {
     let mut events = calendar
         .components
         .iter()
@@ -241,7 +246,7 @@ fn the_event(calendar: &ICalendar) -> Option<&ICalendarComponent> {
     Some(master.unwrap_or(first))
 }
 
-fn method(calendar: &ICalendar) -> InviteMethod {
+pub(super) fn method(calendar: &ICalendar) -> InviteMethod {
     let method = calendar
         .components
         .iter()
@@ -260,7 +265,7 @@ fn method(calendar: &ICalendar) -> InviteMethod {
 }
 
 /// A property's text, trimmed; None when absent or blank.
-fn text(component: &ICalendarComponent, property: &ICalendarProperty) -> Option<String> {
+pub(super) fn text(component: &ICalendarComponent, property: &ICalendarProperty) -> Option<String> {
     let entry = component.property(property)?;
     // why join: an unescaped comma in free text parses as several values.
     let joined = entry

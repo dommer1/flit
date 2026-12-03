@@ -12,6 +12,7 @@ pub mod quote;
 pub mod recipients;
 pub mod remote;
 pub mod reply;
+pub mod rsvp;
 pub mod sanitize;
 pub mod send;
 pub mod signature;
