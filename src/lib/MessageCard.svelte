@@ -18,6 +18,7 @@
   import { extColor, fileExt, savedAttachments } from "./attachments";
   import { interceptBodyLinks } from "./bodyLinks";
   import { formatFileSize, formatFullDate, senderName } from "./format";
+  import InviteCard from "./InviteCard.svelte";
   import SummaryPanel from "./SummaryPanel.svelte";
   import TranslatePanel from "./TranslatePanel.svelte";
   import type {
@@ -497,6 +498,9 @@
       {#if showTranslation && translation?.body?.subject}
         <!-- Plain text from the model, rendered as text — never as HTML. -->
         <p class="translated-subject">{translation.body.subject}</p>
+      {/if}
+      {#if shown?.invite}
+        <InviteCard invite={shown.invite} />
       {/if}
       {#if shown && shown.attachments.length > 0}
         <div class="atts-label">

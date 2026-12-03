@@ -333,3 +333,26 @@ it("offers translation for a message in another language", () => {
 
   expect(getByLabelText("Translate this message")).toBeInTheDocument();
 });
+
+it("shows the invite a message carries above its body", () => {
+  const { getByRole, getByText } = renderCard({
+    body: {
+      ...body,
+      invite: {
+        method: "request",
+        cancelled: false,
+        title: "Budget review",
+        time: null,
+        recurring: false,
+        location: null,
+        link: null,
+        description: null,
+        organizer: null,
+        attendees: [],
+      },
+    },
+  });
+
+  expect(getByRole("group", { name: "Meeting invite" })).toBeInTheDocument();
+  expect(getByText("Budget review")).toBeInTheDocument();
+});
