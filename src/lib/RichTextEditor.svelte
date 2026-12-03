@@ -122,7 +122,7 @@
     { label: "Underline", mark: "underline", run: (e) => e.chain().focus().toggleUnderline().run() },
     { label: "Bullet list", mark: "bulletList", run: (e) => e.chain().focus().toggleBulletList().run() },
     { label: "Numbered list", mark: "orderedList", run: (e) => e.chain().focus().toggleOrderedList().run() },
-    { label: "Remove formatting", hint: "⌘\\", run: removeFormatting },
+    { label: "Remove formatting", hint: "⌘⇧T", run: removeFormatting },
   ];
 </script>
 

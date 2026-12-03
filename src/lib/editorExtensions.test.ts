@@ -29,15 +29,20 @@ it("never follows a link clicked inside the editor", () => {
   open.mockRestore();
 });
 
-/** ⌘\\ as ProseMirror receives it (Ctrl off macOS, which is jsdom). */
+/** ⌘⇧T as ProseMirror receives it (Ctrl off macOS, which is jsdom). */
 function pressRemoveFormatting(target: Editor) {
-  const press = new KeyboardEvent("keydown", { key: "\\", ctrlKey: true });
+  const press = new KeyboardEvent("keydown", {
+    key: "T",
+    keyCode: 84,
+    ctrlKey: true,
+    shiftKey: true,
+  });
   target.view.someProp("handleKeyDown", (handle) =>
     handle(target.view, press),
   );
 }
 
-it("turns the selection back into plain paragraphs on ⌘\\", () => {
+it("turns the selection back into plain paragraphs on ⌘⇧T", () => {
   editor = new Editor({
     extensions: EXTENSIONS,
     content:

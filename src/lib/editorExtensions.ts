@@ -46,7 +46,7 @@ function liftOneBlock(tr: Transaction): boolean {
 }
 
 /** Back to plain paragraphs: the selection loses its marks (links included)
- * and its headings, lists and quotes. Behind ⌘\ and the format bar. */
+ * and its headings, lists and quotes. Behind ⌘⇧T and the format bar. */
 export function removeFormatting(editor: Editor): boolean {
   return editor
     .chain()
@@ -66,7 +66,9 @@ export function removeFormatting(editor: Editor): boolean {
 const RemoveFormatting = Extension.create({
   name: "removeFormatting",
   addKeyboardShortcuts() {
-    return { "Mod-\\": () => removeFormatting(this.editor) };
+    // why not Gmail's ⌘\: on Slovak and other European layouts the backslash
+    // key is the one macOS cycles windows with. ⌘⇧T is Mail's "plain text".
+    return { "Mod-Shift-t": () => removeFormatting(this.editor) };
   },
 });
 
