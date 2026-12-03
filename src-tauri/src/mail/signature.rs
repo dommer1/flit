@@ -71,6 +71,18 @@ mod tests {
         assert_eq!(clean(&once), once);
     }
 
+    #[test]
+    fn a_reopened_draft_keeps_the_wrapper_the_editor_looks_for() {
+        // A server draft passes the sanitizer again on its way back; without
+        // the class the editor (htmlSignature.ts) would flatten the block.
+        let draft = format!(
+            "<p>hi</p><div class=\"flit-signature\">{}</div>",
+            clean(PASTED)
+        );
+
+        assert_eq!(clean(&draft), draft);
+    }
+
     #[tokio::test]
     async fn a_preview_is_locked_down_and_leaves_the_logo_blocked() {
         let pool = test_pool().await;
