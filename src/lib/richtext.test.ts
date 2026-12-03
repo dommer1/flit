@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { quotedPlainText, textToHtml } from "./richtext";
+import {
+  pastedSignatureSource,
+  quotedPlainText,
+  textToHtml,
+} from "./richtext";
 
 describe("quotedPlainText", () => {
   const p = (text: string) => ({
@@ -114,5 +118,24 @@ describe("textToHtml", () => {
     expect(textToHtml('> <b>bold</b> & "quotes"')).toBe(
       "<p>&gt; &lt;b&gt;bold&lt;/b&gt; &amp; \"quotes\"</p>",
     );
+  });
+});
+
+describe("pastedSignatureSource", () => {
+  const code = "<!-- sig -->\n<table><tr><td>Dominik</td></tr></table>\n";
+
+  it("takes HTML source code over the editor's highlighted rendering", () => {
+    expect(pastedSignatureSource("<pre><span>&lt;table&gt;</span></pre>", code))
+      .toBe(code.trim());
+  });
+
+  it("takes a copied signature as it looks", () => {
+    const rich = "<div><b>Dominik</b></div>";
+    expect(pastedSignatureSource(rich, "Dominik")).toBe(rich);
+  });
+
+  it("finds nothing in plain text, an address in angle brackets included", () => {
+    expect(pastedSignatureSource("", "Dominik")).toBeNull();
+    expect(pastedSignatureSource("", "<dominik@example.com>")).toBeNull();
   });
 });

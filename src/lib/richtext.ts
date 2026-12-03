@@ -72,6 +72,24 @@ function inlineText(node: ContentNode): string {
     .join("");
 }
 
+/** Which half of a paste is the signature, or null when neither is HTML.
+ * Source code arrives as plain text — beside it editors put a highlighted
+ * rendering of the code itself. A signature copied as it looks arrives as
+ * text/html. */
+export function pastedSignatureSource(
+  html: string,
+  text: string,
+): string | null {
+  const source = text.trim();
+  const isSource =
+    source.startsWith("<") &&
+    source.endsWith(">") &&
+    // A closing or empty element — <name@example.com> has neither.
+    /<\/[a-z]|<(img|br|hr)\b|\/>/i.test(source);
+  if (isSource) return source;
+  return html.trim() || null;
+}
+
 /** Elements that start and end a line of their own. */
 const LINE_ELEMENTS = new Set(
   "ADDRESS BLOCKQUOTE DIV H1 H2 H3 H4 H5 H6 HR LI OL P TABLE TR UL".split(" "),

@@ -37,6 +37,10 @@ vi.mock("./api", () => ({
   deleteSignature: vi.fn(async () => undefined),
   setSignatureAccounts: vi.fn(async () => undefined),
   onSignaturesChanged: vi.fn(async () => () => {}),
+  signaturePreview: vi.fn(async (html: string) => {
+    const clean = html.replace(/<script>.*?<\/script>/g, "");
+    return { html: clean, srcdoc: clean, blockedImages: 0 };
+  }),
 }));
 
 import * as api from "./api";
@@ -142,4 +146,98 @@ it("claims all accounts via the All checkbox", async () => {
   await waitFor(() =>
     expect(api.setSignatureAccounts).toHaveBeenCalledWith(10, [1, 2]),
   );
+});
+
+// --- HTML signatures ---
+
+const CARD = "<table><tr><td>Card</td></tr></table>";
+
+function paste(data: Record<string, string>) {
+  return fireEvent.paste(screen.getByLabelText("Paste HTML here"), {
+    clipboardData: { getData: (type: string) => data[type] ?? "" },
+  });
+}
+
+async function openPasteBox() {
+  await screen.findByRole("textbox", { name: "Signature body" });
+  await fireEvent.click(screen.getByRole("button", { name: "Paste HTML…" }));
+}
+
+it("turns pasted HTML into a previewed signature and saves it cleaned", async () => {
+  render(SignaturesPane, { props: { accounts } });
+  await openPasteBox();
+
+  await paste({ "text/plain": `${CARD}<script>x()</script>` });
+
+  const frame = await screen.findByTitle("Signature preview");
+  expect(frame.getAttribute("srcdoc")).toBe(CARD);
+  // The rich editor would flatten it, so it is not offered.
+  expect(
+    screen.queryByRole("textbox", { name: "Signature body" }),
+  ).toBeNull();
+
+  await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+  await waitFor(() =>
+    expect(api.updateSignature).toHaveBeenCalledWith(10, "Vocalio", CARD, true),
+  );
+});
+
+it("says so when the clipboard holds no HTML", async () => {
+  render(SignaturesPane, { props: { accounts } });
+  await openPasteBox();
+
+  await paste({ "text/plain": "Dominik" });
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("not HTML");
+  expect(screen.queryByTitle("Signature preview")).toBeNull();
+});
+
+it("keeps what was typed when pasting is cancelled", async () => {
+  render(SignaturesPane, { props: { accounts } });
+  await openPasteBox();
+
+  await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+  expect(
+    screen.getByRole("textbox", { name: "Signature body" }),
+  ).toHaveTextContent("S pozdravom");
+});
+
+it("opens a stored HTML signature as a preview, and lets it be written over", async () => {
+  signatures = [{ id: 10, name: "Vocalio", body: CARD, isHtml: true }];
+  render(SignaturesPane, { props: { accounts } });
+
+  await screen.findByTitle("Signature preview");
+  expect(
+    screen.queryByRole("textbox", { name: "Signature body" }),
+  ).toBeNull();
+
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Write it instead" }),
+  );
+
+  // An empty editor: the markup must not be fed to it.
+  const box = await screen.findByRole("textbox", { name: "Signature body" });
+  expect(box).toHaveTextContent("");
+  await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(api.updateSignature).toHaveBeenCalledWith(10, "Vocalio", "", false),
+  );
+});
+
+it("warns that embedded pictures may not reach the recipient", async () => {
+  signatures = [
+    {
+      id: 10,
+      name: "Vocalio",
+      body: '<img src="data:image/png;base64,iVBOR">',
+      isHtml: true,
+    },
+  ];
+  render(SignaturesPane, { props: { accounts } });
+
+  expect(
+    await screen.findByText(/may not show for recipients/),
+  ).toBeInTheDocument();
 });

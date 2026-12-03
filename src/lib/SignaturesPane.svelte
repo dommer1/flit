@@ -6,10 +6,13 @@
     listSignatures,
     onSignaturesChanged,
     setSignatureAccounts,
+    signaturePreview,
     updateSignature,
   } from "./api";
+  import { pastedSignatureSource } from "./richtext";
   import type { Account, Signature } from "./types";
   import RichTextEditor from "./RichTextEditor.svelte";
+  import SignaturePreview from "./SignaturePreview.svelte";
 
   let { accounts }: { accounts: Account[] } = $props();
 
@@ -17,6 +20,11 @@
   let selectedId = $state<number | null>(null);
   let name = $state("");
   let bodyHtml = $state("");
+  /** The signature is a pasted HTML block: shown, never edited. */
+  let isHtml = $state(false);
+  let htmlBody = $state("");
+  /** The box waiting for ⌘V is open. */
+  let pasting = $state(false);
   let error = $state<string | null>(null);
 
   const selected = $derived(
@@ -37,7 +45,48 @@
   function select(sig: Signature) {
     selectedId = sig.id;
     name = sig.name;
+    isHtml = sig.isHtml;
+    htmlBody = sig.isHtml ? sig.body : "";
+    pasting = false;
+    error = null;
     // bodyHtml re-syncs from the remounted editor ({#key selectedId}).
+  }
+
+  async function pasteSignature(event: ClipboardEvent) {
+    event.preventDefault();
+    const source = pastedSignatureSource(
+      event.clipboardData?.getData("text/html") ?? "",
+      event.clipboardData?.getData("text/plain") ?? "",
+    );
+    if (!source) {
+      error = "That is plain text, not HTML. Type it into the editor instead.";
+      return;
+    }
+    const pastedFor = selectedId;
+    error = null;
+    try {
+      const { html } = await signaturePreview(source, false);
+      if (selectedId !== pastedFor) return;
+      if (!html) {
+        error = "Nothing usable was left of that HTML.";
+        return;
+      }
+      htmlBody = html;
+      isHtml = true;
+      pasting = false;
+    } catch (err) {
+      error = String(err);
+    }
+  }
+
+  function writeInstead() {
+    isHtml = false;
+    htmlBody = "";
+  }
+
+  /** Focus on arrival, so ⌘V works right away. */
+  function grabFocus(node: HTMLElement) {
+    node.focus();
   }
 
   async function refresh(keepSelection = true) {
@@ -80,10 +129,11 @@
   async function save() {
     if (selectedId === null) return;
     error = null;
+    const body = isHtml ? htmlBody : bodyHtml;
     try {
-      await updateSignature(selectedId, name, bodyHtml, false);
+      await updateSignature(selectedId, name, body, isHtml);
       signatures = signatures.map((sig) =>
-        sig.id === selectedId ? { ...sig, name, body: bodyHtml } : sig,
+        sig.id === selectedId ? { ...sig, name, body, isHtml } : sig,
       );
     } catch (err) {
       error = String(err);
@@ -160,15 +210,54 @@
           bind:value={name}
           placeholder="Signature name"
         />
-        {#key selectedId}
-          <RichTextEditor
-            initialHtml={selected.body}
-            bind:html={bodyHtml}
-            ariaLabel="Signature body"
-          />
-        {/key}
+        {#if pasting}
+          <textarea
+            class="paste-box"
+            aria-label="Paste HTML here"
+            placeholder="Press ⌘V to paste the signature — its HTML code, or a signature copied from a web page or another app."
+            use:grabFocus
+            onpaste={pasteSignature}
+          ></textarea>
+        {/if}
+        <!-- why hidden and not removed: closing the paste box must not lose
+             what was typed. -->
+        <div class="body" class:hidden={pasting}>
+          {#if isHtml}
+            <div class="html-body">
+              <SignaturePreview html={htmlBody} />
+              {#if htmlBody.includes('src="data:')}
+                <p class="note">
+                  Pictures embedded in the signature may not show for
+                  recipients. A logo hosted at an https address will.
+                </p>
+              {/if}
+            </div>
+          {:else}
+            {#key selectedId}
+              <RichTextEditor
+                initialHtml={selected.isHtml ? "" : selected.body}
+                bind:html={bodyHtml}
+                ariaLabel="Signature body"
+              />
+            {/key}
+          {/if}
+        </div>
         <div class="save-row">
-          <button class="save" onclick={save}>Save</button>
+          {#if pasting}
+            <button class="plain" onclick={() => (pasting = false)}>
+              Cancel
+            </button>
+          {:else}
+            <button class="plain" onclick={() => (pasting = true)}>
+              Paste HTML…
+            </button>
+            {#if isHtml}
+              <button class="plain" onclick={writeInstead}>
+                Write it instead
+              </button>
+            {/if}
+          {/if}
+          <button class="save" onclick={save} disabled={pasting}>Save</button>
         </div>
       </div>
 
@@ -321,15 +410,74 @@
     outline: none;
   }
 
+  .body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .body.hidden {
+    display: none;
+  }
+
+  .html-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 20px;
+  }
+
+  .note {
+    margin: 8px 0 0;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  .paste-box {
+    flex: 1;
+    min-height: 0;
+    margin: 14px 20px;
+    padding: 10px 12px;
+    border: 1px dashed var(--border-chrome);
+    border-radius: 8px;
+    background: transparent;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    resize: none;
+  }
+
+  .plain {
+    padding: 6px 12px;
+    border: 1px solid var(--border-chrome);
+    border-radius: 7px;
+    background: var(--bg-window);
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    cursor: default;
+  }
+
+  .plain:hover {
+    background: var(--bg-hover);
+  }
+
+  .save:disabled {
+    opacity: 0.45;
+  }
+
   .save-row {
     display: flex;
     justify-content: flex-end;
+    gap: 8px;
     flex-shrink: 0;
     padding: 8px 12px;
     border-top: 1px solid var(--hairline);
   }
 
   .save {
+    margin-left: auto;
     padding: 6px 18px;
     border: none;
     border-radius: 7px;
