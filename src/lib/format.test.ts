@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   formatFileSize,
   formatFullDate,
+  formatInviteTime,
   formatListDate,
+  inviteStart,
   sectionFor,
   senderInitials,
   senderName,
@@ -251,5 +253,83 @@ describe("formatter caching", () => {
     mod.formatListDate("2026-07-07T09:15:00", now, format); // weekday
     mod.formatListDate("2026-07-07T09:15:00", now, format);
     expect(ctor).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("formatInviteTime", () => {
+  const format = { date: "dd.mm.yyyy" as const, time: "24h" as const };
+  const weekday = (day: number) =>
+    new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(
+      new Date(2026, 11, day),
+    );
+  const mon = `${weekday(14)} 14.12.2026`;
+  const tue = `${weekday(15)} 15.12.2026`;
+  // Local moments, so the tests read the same in every timezone.
+  const at = (day: number, hour: number) =>
+    new Date(2026, 11, day, hour, 0).getTime() / 1000;
+  const timed = (start: number, end: number | null) =>
+    formatInviteTime({ kind: "timed", start, end }, format);
+
+  it("names the day once when the event ends on it", () => {
+    expect(timed(at(14, 9), at(14, 10))).toBe(`${mon} · 09:00 – 10:00`);
+    expect(timed(at(14, 9), null)).toBe(`${mon} · 09:00`);
+  });
+
+  it("names both days when it runs past midnight", () => {
+    expect(timed(at(14, 23), at(15, 1))).toBe(`${mon} 23:00 – ${tue} 01:00`);
+  });
+
+  it("shows all-day events by their days", () => {
+    const allDay = (start: string, end: string) =>
+      formatInviteTime({ kind: "allDay", start, end }, format);
+
+    expect(allDay("2026-12-14", "2026-12-14")).toBe(`${mon} · All day`);
+    expect(allDay("2026-12-14", "2026-12-15")).toBe(
+      `${mon} – ${tue} · All day`,
+    );
+  });
+
+  it("keeps a time of an unknown zone as written and names the zone", () => {
+    const floating = (zone: string | null) =>
+      formatInviteTime(
+        {
+          kind: "floating",
+          start: "2026-12-14T09:00",
+          end: "2026-12-14T10:00",
+          zone,
+        },
+        format,
+      );
+
+    expect(floating("Customized Time Zone")).toBe(
+      `${mon} · 09:00 – 10:00 (Customized Time Zone)`,
+    );
+    expect(floating(null)).toBe(`${mon} · 09:00 – 10:00`);
+  });
+
+  it("writes the day in words when the system decides", () => {
+    const day = new Intl.DateTimeFormat(undefined, {
+      weekday: "short",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    }).format(new Date(2026, 11, 14));
+
+    expect(
+      formatInviteTime(
+        { kind: "allDay", start: "2026-12-14", end: "2026-12-14" },
+        { date: "system", time: "system" },
+      ),
+    ).toBe(`${day} · All day`);
+  });
+
+  it("starts an all-day event on its own day in any timezone", () => {
+    const start = inviteStart({
+      kind: "allDay",
+      start: "2026-12-14",
+      end: "2026-12-14",
+    });
+
+    expect([start.getMonth(), start.getDate()]).toEqual([11, 14]);
   });
 });

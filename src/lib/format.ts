@@ -6,7 +6,12 @@
 // what every one of these functions falls back to.
 
 import { dateTimeFormat } from "./datetime.svelte";
-import { type DateFormat, type DateTimeFormat, type TimeFormat } from "./types";
+import {
+  type DateFormat,
+  type DateTimeFormat,
+  type InviteTime,
+  type TimeFormat,
+} from "./types";
 
 // why a cache: the list calls these for every row on every refresh, and
 // Intl.DateTimeFormat construction (locale data lookup) costs far more than
@@ -53,6 +58,63 @@ function clock(date: Date, time: TimeFormat): string {
         ? { hour: "numeric", minute: "2-digit", hour12: true }
         : { timeStyle: "short" };
   return formatter(options).format(date);
+}
+
+/** "yyyy-mm-dd" or "yyyy-mm-ddThh:mm" as a local Date. why by parts: a date
+ * alone parses as UTC midnight, which is the day before west of Greenwich. */
+function localDate(written: string): Date {
+  const [year, month, day, hour = 0, minute = 0] = written
+    .split(/[-T:]/)
+    .map(Number);
+  return new Date(year, month - 1, day, hour, minute);
+}
+
+/** One end of an invite's time: Unix seconds, or a date as written. */
+function inviteDate(value: number | string): Date {
+  return typeof value === "number"
+    ? new Date(value * 1000)
+    : localDate(value);
+}
+
+/** When an invite's event starts, in local time. */
+export function inviteStart(time: InviteTime): Date {
+  return inviteDate(time.start);
+}
+
+/** When an invite's event takes place, in the preferred formats. */
+export function formatInviteTime(
+  time: InviteTime,
+  format: DateTimeFormat = dateTimeFormat,
+): string {
+  // An event is planned around, so its day always carries the weekday.
+  const day = (date: Date) => {
+    const numeric = numericDate(date, format.date);
+    return numeric === null
+      ? formatter({
+          weekday: "short",
+          day: "numeric",
+          month: "long",
+          year: "numeric",
+        }).format(date)
+      : `${formatter({ weekday: "short" }).format(date)} ${numeric}`;
+  };
+  const start = inviteStart(time);
+  if (time.kind === "allDay") {
+    const last =
+      time.end === time.start ? "" : ` – ${day(inviteDate(time.end))}`;
+    return `${day(start)}${last} · All day`;
+  }
+  const end = time.end === null ? null : inviteDate(time.end);
+  const at = (date: Date) => clock(date, format.time);
+  const when =
+    end === null
+      ? `${day(start)} · ${at(start)}`
+      : day(end) === day(start)
+        ? `${day(start)} · ${at(start)} – ${at(end)}`
+        : `${day(start)} ${at(start)} – ${day(end)} ${at(end)}`;
+  return time.kind === "floating" && time.zone !== null
+    ? `${when} (${time.zone})`
+    : when;
 }
 
 /** The date as a bare numeric pattern, or null when the locale decides.
