@@ -62,6 +62,10 @@
       },
     });
     view = { editor };
+    // why an empty transaction: content ending in a block (a signature) gets
+    // its trailing paragraph now, instead of on the first click — where it
+    // would read as the user's own edit.
+    editor.view.dispatch(editor.state.tr);
     syncOut(editor);
   });
 

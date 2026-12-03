@@ -134,3 +134,23 @@ it("hands out a signature block written out, and swaps it whole", async () => {
   await waitFor(() => expect(html).toContain(second));
   expect(html).not.toContain("one");
 });
+
+it("settles content that ends in a block at mount, not at the first click", async () => {
+  // The editor keeps a paragraph after a closing block. Added on the first
+  // transaction, it would make an untouched compose window count as edited.
+  let html = "";
+  render(RichTextEditor, {
+    props: {
+      initialHtml: `<p>Ahoj</p>${signatureBlock("<p>sig</p>")}`,
+      get html() {
+        return html;
+      },
+      set html(value: string) {
+        html = value;
+      },
+    },
+  });
+  await screen.findByRole("textbox", { name: "Message body" });
+
+  await waitFor(() => expect(html).toMatch(/<\/div><p><\/p>$/));
+});
