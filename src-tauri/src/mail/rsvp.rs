@@ -39,6 +39,19 @@ pub struct Answer {
     pub ics: String,
 }
 
+/// An answer on its way: all that sending and remembering it needs.
+#[derive(Debug, Clone)]
+pub struct PendingReply {
+    pub account_id: i64,
+    pub from_name: String,
+    pub from_email: String,
+    /// The invite's Message-ID; empty when it had none.
+    pub in_reply_to: String,
+    pub rsvp: Rsvp,
+    pub response: InviteResponse,
+    pub answer: Answer,
+}
+
 /// The answer to `rsvp`, from the person called `name` (may be blank).
 pub fn answer(
     ics: &str,

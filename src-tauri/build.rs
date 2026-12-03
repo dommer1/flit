@@ -59,6 +59,7 @@ const APP_COMMANDS: &[&str] = &[
     "attachment_preview",
     "queue_send",
     "undo_send",
+    "respond_to_invite",
     "schedule_send",
     "list_scheduled",
     "send_scheduled_now",

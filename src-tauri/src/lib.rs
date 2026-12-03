@@ -256,6 +256,7 @@ pub fn run() {
             commands::attachment_preview,
             commands::queue_send,
             commands::undo_send,
+            commands::respond_to_invite,
             commands::schedule_send,
             commands::list_scheduled,
             commands::send_scheduled_now,

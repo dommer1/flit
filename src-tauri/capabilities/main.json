@@ -64,6 +64,7 @@
     "allow-trash-thread",
     "allow-translate-message",
     "allow-undo-send",
+    "allow-respond-to-invite",
     "allow-view-status"
   ]
 }

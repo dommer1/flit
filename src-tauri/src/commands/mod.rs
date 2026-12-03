@@ -6,8 +6,8 @@ use crate::auth::Credential;
 use crate::clock::now_epoch;
 use crate::error::AppError;
 use crate::models::{
-    Account, Alias, Appearance, AuthKind, DateTimeFormat, LlmStatus, Mailbox, MessageBody,
-    MessageHeader, MessagesChanged, NewAccount, NotificationSettings, OutgoingMessage,
+    Account, Alias, Appearance, AuthKind, DateTimeFormat, InviteResponse, LlmStatus, Mailbox,
+    MessageBody, MessageHeader, MessagesChanged, NewAccount, NotificationSettings, OutgoingMessage,
     RemoteImagePolicy, SearchResults, ShortcutAction, ShortcutBinding, Signature, SignaturePreview,
     SwipeActions, ThreadOrder, TranslatedBody, TranslationPartial,
 };
@@ -807,6 +807,18 @@ pub async fn queue_send(
     message: OutgoingMessage,
 ) -> Result<(), AppError> {
     mail::send::queue_send(&app, &state, message).await
+}
+
+/// Answer the meeting invite a message carries (after the same undo window
+/// as a send). Returns the id of the send-* events that follow.
+#[tauri::command]
+pub async fn respond_to_invite(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    message_id: i64,
+    response: InviteResponse,
+) -> Result<u64, AppError> {
+    mail::send::queue_invite_reply(&app, &state, message_id, response).await
 }
 
 /// Cancel a queued send inside its undo window; the draft reopens.

@@ -2,12 +2,14 @@
 //! end in. Progress goes out as the send-* events the main window renders
 //! as outbox badges; a failed send reopens its draft, never loses it.
 
+use sqlx::SqlitePool;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::auth::Credential;
 use crate::clock::now_epoch;
 use crate::error::AppError;
-use crate::models::{Account, OutgoingMessage};
+use crate::mail::rsvp::PendingReply;
+use crate::models::{Account, InviteResponse, OutgoingMessage};
 use crate::state::AppState;
 use crate::windows::open_compose_window;
 use crate::{mail, storage};
@@ -100,23 +102,155 @@ pub async fn queue_send(
     Ok(())
 }
 
-/// Cancel a queued send inside its undo window: the draft reopens in a new
-/// compose window. A no-op when the timer already fired — the badge will
-/// resolve to sent/failed on its own.
-pub async fn undo_send(app: &AppHandle, state: &AppState, id: u64) -> Result<(), AppError> {
-    if let Some(draft) = state.take_send(id) {
-        let subject = draft.subject.clone();
-        open_compose_window(app, draft).await?;
-        app.emit(
-            "send-undone",
+/// Work out the answer to a message's invite: from which identity, to whom
+/// and saying what. All from the cache — the webview names only a message and
+/// an answer, never an address.
+async fn prepare_reply(
+    pool: &SqlitePool,
+    message_id: i64,
+    response: InviteResponse,
+    now: i64,
+) -> Result<PendingReply, AppError> {
+    let account_id = storage::messages::location(pool, message_id)
+        .await?
+        .account_id;
+    let Some(ics) = storage::messages::calendar(pool, message_id).await? else {
+        return Err(AppError::Invalid(
+            "this message has no invitation".to_string(),
+        ));
+    };
+    let cannot = || AppError::Invalid("this invitation cannot be answered".to_string());
+    let own = storage::accounts::identities(pool, account_id).await?;
+    let rsvp = mail::rsvp::target(&ics, &own).ok_or_else(cannot)?;
+
+    // Answer as the identity that was invited.
+    let account = storage::accounts::get(pool, account_id).await?;
+    let (from_name, from_email) = if account.email.eq_ignore_ascii_case(&rsvp.attendee) {
+        (account.name, account.email)
+    } else {
+        let alias = storage::aliases::find_by_email(pool, account_id, &rsvp.attendee)
+            .await?
+            .ok_or_else(cannot)?;
+        (alias.name, alias.email)
+    };
+    let answer = mail::rsvp::answer(&ics, &rsvp, &from_name, response, now).ok_or_else(cannot)?;
+    let in_reply_to = storage::messages::header(pool, message_id)
+        .await?
+        .message_id;
+    // why build the mail now though it is rebuilt at send time: what cannot
+    // be sent must fail on the click, not as a badge eight seconds later.
+    mail::smtp::build_invite_reply(
+        &from_name,
+        &from_email,
+        &rsvp.organizer,
+        &in_reply_to,
+        &answer,
+    )?;
+    Ok(PendingReply {
+        account_id,
+        from_name,
+        from_email,
+        in_reply_to,
+        rsvp,
+        response,
+        answer,
+    })
+}
+
+/// Answer a message's invite: the reply waits out the same undo window as a
+/// composed mail, with the same badge events. Returns the id they carry.
+pub async fn queue_invite_reply(
+    app: &AppHandle,
+    state: &AppState,
+    message_id: i64,
+    response: InviteResponse,
+) -> Result<u64, AppError> {
+    let reply = prepare_reply(&state.pool, message_id, response, now_epoch()).await?;
+    let id = SEND_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let subject = reply.answer.subject.clone();
+    let event = |id, error, undo_ms| SendEvent {
+        id,
+        subject: subject.clone(),
+        error,
+        undo_ms,
+    };
+    for replaced in state.park_reply(id, reply) {
+        app.emit("send-undone", event(replaced, None, 0))?;
+    }
+    app.emit(
+        "send-queued",
+        event(id, None, UNDO_WINDOW.as_millis() as u64),
+    )?;
+
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(UNDO_WINDOW).await;
+        let state = app.state::<AppState>();
+        // None: undone, or replaced by a later answer.
+        let Some(reply) = state.take_reply(id) else {
+            return;
+        };
+        let error = deliver_reply(&state, &reply).await.err();
+        if let Some(err) = &error {
+            eprintln!("invite answer {id} failed: {err}");
+        }
+        let _ = app.emit(
+            "send-finished",
             SendEvent {
                 id,
-                subject,
-                error: None,
+                subject: reply.answer.subject,
+                error: error.map(|e| e.to_string()),
                 undo_ms: 0,
             },
-        )?;
+        );
+    });
+    Ok(id)
+}
+
+/// Send an invite answer and remember it.
+async fn deliver_reply(state: &AppState, reply: &PendingReply) -> Result<(), AppError> {
+    let account = storage::accounts::get(&state.pool, reply.account_id).await?;
+    let mime = mail::smtp::build_invite_reply(
+        &reply.from_name,
+        &reply.from_email,
+        &reply.rsvp.organizer,
+        &reply.in_reply_to,
+        &reply.answer,
+    )?;
+    transmit(state, &account, mime).await?;
+    // why only after the send, and best effort: the card must not claim an
+    // answer that never left, and one that did leave is no failed send.
+    if let Err(err) =
+        storage::invites::remember(&state.pool, reply.account_id, &reply.rsvp, reply.response).await
+    {
+        eprintln!("could not record an invite answer: {err}");
     }
+    Ok(())
+}
+
+/// Cancel a queued send inside its undo window: a composed mail reopens in
+/// a new compose window, an invite answer is simply dropped. A no-op when
+/// the timer already fired — the badge will resolve to sent/failed on its
+/// own.
+pub async fn undo_send(app: &AppHandle, state: &AppState, id: u64) -> Result<(), AppError> {
+    let subject = if let Some(draft) = state.take_send(id) {
+        let subject = draft.subject.clone();
+        open_compose_window(app, draft).await?;
+        subject
+    } else if let Some(reply) = state.take_reply(id) {
+        reply.answer.subject
+    } else {
+        return Ok(());
+    };
+    app.emit(
+        "send-undone",
+        SendEvent {
+            id,
+            subject,
+            error: None,
+            undo_ms: 0,
+        },
+    )?;
     Ok(())
 }
 
@@ -295,6 +429,82 @@ async fn save_sent_copy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A cached invite to me@example.org in an account of work@example.org.
+    async fn cached_invite() -> (SqlitePool, i64, i64) {
+        let pool = storage::test_pool().await;
+        let account = storage::accounts::insert(
+            &pool,
+            &crate::models::NewAccount {
+                name: "Work".to_string(),
+                email: "work@example.org".to_string(),
+                imap_host: "imap.example.org".to_string(),
+                imap_port: 993,
+                smtp_host: "smtp.example.org".to_string(),
+                smtp_port: 587,
+                username: "work@example.org".to_string(),
+            },
+        )
+        .await
+        .unwrap();
+        let header = storage::messages::FetchedHeader {
+            uid: 1,
+            message_id: "invite@example.com".to_string(),
+            ..Default::default()
+        };
+        storage::messages::upsert_headers(&pool, account.id, "INBOX", &[header])
+            .await
+            .unwrap();
+        let id: i64 = sqlx::query_scalar("SELECT id FROM messages")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let ics = Some(include_str!("testdata/exchange_invite.ics"));
+        storage::messages::set_body(&pool, id, Some(""), None, "", &[], &[], None, ics)
+            .await
+            .unwrap();
+        (pool, account.id, id)
+    }
+
+    #[tokio::test]
+    async fn an_answer_goes_from_the_invited_identity_to_the_organizer() {
+        let (pool, account_id, id) = cached_invite().await;
+        storage::aliases::add(&pool, account_id, "Me Myself", "Me@Example.org")
+            .await
+            .unwrap();
+
+        let reply = prepare_reply(&pool, id, InviteResponse::Accepted, 1_796_293_800)
+            .await
+            .unwrap();
+
+        assert_eq!(reply.account_id, account_id);
+        assert_eq!(reply.from_name, "Me Myself");
+        assert_eq!(reply.from_email, "Me@Example.org");
+        assert_eq!(reply.rsvp.organizer, "sales@example.com");
+        assert_eq!(reply.in_reply_to, "invite@example.com");
+        assert!(reply.answer.subject.starts_with("Accepted: "));
+        assert_eq!(reply.answer.text, "Me Myself has accepted this invitation.");
+    }
+
+    #[tokio::test]
+    async fn what_does_not_ask_this_account_cannot_be_answered() {
+        let (pool, _, id) = cached_invite().await;
+        let answer = |pool: SqlitePool| async move {
+            prepare_reply(&pool, id, InviteResponse::Declined, 0)
+                .await
+                .unwrap_err()
+                .to_string()
+        };
+
+        // The invite does not list this account's address.
+        assert!(answer(pool.clone()).await.contains("cannot be answered"));
+
+        sqlx::query("DELETE FROM message_calendars")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(answer(pool).await.contains("no invitation"));
+    }
 
     #[test]
     fn schedule_times_must_be_in_the_future() {

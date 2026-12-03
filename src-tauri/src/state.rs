@@ -9,6 +9,7 @@ use crate::auth::oauth::{self, PendingSignIn, Provider};
 use crate::auth::{self, AccessTokens, Credential, PasswordCache};
 use crate::error::AppError;
 use crate::llm;
+use crate::mail::rsvp::PendingReply;
 use crate::models::{Account, OutgoingMessage};
 
 /// Shared app state managed by Tauri; commands receive it via `tauri::State`.
@@ -27,6 +28,10 @@ pub struct AppState {
     /// One-shot by design: whoever takes the entry owns the outcome — the
     /// timer task sends it, or undo hands it back to a compose window.
     pending_sends: Mutex<HashMap<u64, OutgoingMessage>>,
+    /// Invite answers sitting out the same window, under ids from the same
+    /// sequence. A map of their own: undoing one only drops it, there is no
+    /// draft to reopen.
+    pending_replies: Mutex<HashMap<u64, PendingReply>>,
     /// Session cache of account passwords (see auth::PasswordCache). For
     /// an OAuth account the keychain item — and so this entry — is the
     /// refresh token.
@@ -139,6 +144,7 @@ impl AppState {
             pool,
             pending_drafts: Mutex::new(HashMap::new()),
             pending_sends: Mutex::new(HashMap::new()),
+            pending_replies: Mutex::new(HashMap::new()),
             passwords: PasswordCache::default(),
             access_tokens: AccessTokens::default(),
             sign_in: PendingSignIn::default(),
@@ -281,6 +287,31 @@ impl AppState {
         self.lock_sends().remove(&id)
     }
 
+    /// Park an invite answer for its undo window. Returns the ids of the
+    /// answers it replaces: only the last word on an event may be sent.
+    pub fn park_reply(&self, id: u64, reply: PendingReply) -> Vec<u64> {
+        let mut pending = self.lock_replies();
+        let replaced: Vec<u64> = pending
+            .iter()
+            .filter(|(_, other)| {
+                other.account_id == reply.account_id
+                    && other.rsvp.uid == reply.rsvp.uid
+                    && other.rsvp.recurrence_id == reply.rsvp.recurrence_id
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for old in &replaced {
+            pending.remove(old);
+        }
+        pending.insert(id, reply);
+        replaced
+    }
+
+    /// One-shot pickup of a pending answer, like `take_send`.
+    pub fn take_reply(&self, id: u64) -> Option<PendingReply> {
+        self.lock_replies().remove(&id)
+    }
+
     /// Remember where an attachment was just saved; a later save of the
     /// same attachment replaces the earlier spot.
     pub fn note_saved_attachment(&self, attachment_id: i64, path: PathBuf) {
@@ -303,6 +334,12 @@ impl AppState {
 
     fn lock_sends(&self) -> MutexGuard<'_, HashMap<u64, OutgoingMessage>> {
         self.pending_sends
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn lock_replies(&self) -> MutexGuard<'_, HashMap<u64, PendingReply>> {
+        self.pending_replies
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
@@ -421,6 +458,45 @@ mod tests {
         // the second taker loses — that is the whole undo-vs-timer contract
         assert!(state.take_send(7).is_none());
         assert!(state.take_send(8).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_second_answer_to_an_event_replaces_the_pending_one() {
+        use crate::mail::rsvp::{Answer, Rsvp};
+        use crate::models::InviteResponse::{Accepted, Declined};
+        let state = AppState::new(test_pool().await);
+        let reply = |account_id, uid: &str, response| PendingReply {
+            account_id,
+            from_name: "Me".to_string(),
+            from_email: "me@example.com".to_string(),
+            in_reply_to: String::new(),
+            rsvp: Rsvp {
+                attendee: "me@example.com".to_string(),
+                organizer: "boss@example.com".to_string(),
+                uid: uid.to_string(),
+                recurrence_id: String::new(),
+                sequence: 0,
+                title: String::new(),
+            },
+            response,
+            answer: Answer {
+                subject: String::new(),
+                text: String::new(),
+                ics: String::new(),
+            },
+        };
+
+        assert!(state.park_reply(1, reply(1, "a", Accepted)).is_empty());
+        // Another event, or the same one in another account: untouched.
+        assert!(state.park_reply(2, reply(1, "b", Accepted)).is_empty());
+        assert!(state.park_reply(3, reply(2, "a", Accepted)).is_empty());
+        // A change of mind inside the window.
+        assert_eq!(state.park_reply(4, reply(1, "a", Declined)), [1]);
+
+        assert!(state.take_reply(1).is_none());
+        assert_eq!(state.take_reply(4).map(|r| r.response), Some(Declined));
+        assert!(state.take_reply(4).is_none());
+        assert!(state.take_reply(2).is_some());
     }
 
     #[tokio::test]
