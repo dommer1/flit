@@ -1,8 +1,9 @@
 // The Tiptap extensions of the compose editor, shared by the component and
 // its tests.
-import { Extension, type Editor } from "@tiptap/core";
+import { Extension, type Editor, type EditorOptions } from "@tiptap/core";
 import Image from "@tiptap/extension-image";
-import type { Transaction } from "@tiptap/pm/state";
+import { Fragment, Slice } from "@tiptap/pm/model";
+import { Plugin, type Transaction } from "@tiptap/pm/state";
 import { liftTarget } from "@tiptap/pm/transform";
 import StarterKit from "@tiptap/starter-kit";
 
@@ -69,6 +70,42 @@ const RemoveFormatting = Extension.create({
   },
 });
 
+// A paragraph of this editor is one line (no margins), so plain text maps
+// line for line in both directions through the clipboard. ProseMirror's own
+// parser squeezes blank lines away.
+const PlainTextLines = Extension.create({
+  name: "plainTextLines",
+  addProseMirrorPlugins() {
+    const { schema } = this.editor;
+    return [
+      new Plugin({
+        props: {
+          clipboardTextParser: (text, $context) => {
+            const marks = $context.marks();
+            const lines = text
+              .split(/\r\n?|\n/)
+              .map((line) =>
+                schema.nodes.paragraph.create(
+                  null,
+                  line ? schema.text(line, marks) : null,
+                ),
+              );
+            // Open on both ends: the first and last line join the text
+            // around the caret.
+            return new Slice(Fragment.fromArray(lines), 1, 1);
+          },
+        },
+      }),
+    ];
+  },
+});
+
+/** The copying half of the above — Tiptap would put a blank line between
+ * every two paragraphs. */
+export const CORE_OPTIONS: EditorOptions["coreExtensionOptions"] = {
+  clipboardTextSerializer: { blockSeparator: "\n" },
+};
+
 // SECURITY: links in the editor are text to edit, never to follow. Tiptap's
 // default openOnClick calls window.open(href, target) with the target from
 // pasted HTML, so target="_top" navigated the compose window itself.
@@ -76,4 +113,5 @@ export const EXTENSIONS = [
   StarterKit.configure({ link: { openOnClick: false } }),
   InlineImage,
   RemoveFormatting,
+  PlainTextLines,
 ];

@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount } from "svelte";
   import { Editor, generateHTML, generateJSON } from "@tiptap/core";
-  import { EXTENSIONS, removeFormatting } from "./editorExtensions";
+  import {
+    CORE_OPTIONS,
+    EXTENSIONS,
+    removeFormatting,
+  } from "./editorExtensions";
   import { quotedPlainText, textToHtml } from "./richtext";
 
   /** Any HTML → the exact string this editor's getHTML() would produce for
@@ -46,6 +50,7 @@
     const editor = new Editor({
       element,
       extensions: EXTENSIONS,
+      coreExtensionOptions: CORE_OPTIONS,
       content: initialHtml || textToHtml(initialText),
       editorProps: {
         attributes: { "aria-label": ariaLabel, role: "textbox" },

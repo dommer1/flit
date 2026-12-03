@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { Editor } from "@tiptap/core";
-import { EXTENSIONS } from "./editorExtensions";
+import { CORE_OPTIONS, EXTENSIONS } from "./editorExtensions";
 
 let editor: Editor | undefined;
 afterEach(() => editor?.destroy());
@@ -93,4 +93,32 @@ it("leaves formatting outside the selection alone", () => {
   pressRemoveFormatting(editor);
 
   expect(editor.getHTML()).toBe("<p><strong>keep</strong></p><p>strip</p>");
+});
+
+it("keeps blank lines when plain text is pasted", () => {
+  editor = new Editor({ extensions: EXTENSIONS });
+
+  editor.view.pasteText(
+    "Hi,\r\n\r\nsecond paragraph\nsame block",
+    new Event("paste") as ClipboardEvent,
+  );
+
+  expect(editor.getHTML()).toBe(
+    "<p>Hi,</p><p></p><p>second paragraph</p><p>same block</p>",
+  );
+});
+
+it("copies one line of text per paragraph", () => {
+  editor = new Editor({
+    extensions: EXTENSIONS,
+    coreExtensionOptions: CORE_OPTIONS,
+    content: "<p>a</p><p></p><p>b</p>",
+  });
+  editor.commands.selectAll();
+
+  const copied = editor.view.serializeForClipboard(
+    editor.state.selection.content(),
+  );
+
+  expect(copied.text).toBe("a\n\nb");
 });
