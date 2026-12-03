@@ -8,11 +8,13 @@ use calcard::common::timezone::Tz;
 use calcard::icalendar::timezone::TzResolver;
 use calcard::icalendar::{
     ICalendar, ICalendarComponent, ICalendarComponentType, ICalendarEntry, ICalendarMethod,
-    ICalendarProperty, ICalendarStatus, ICalendarValue,
+    ICalendarParameterName, ICalendarParameterValue, ICalendarParticipationRole,
+    ICalendarParticipationStatus, ICalendarProperty, ICalendarStatus, ICalendarUserTypes,
+    ICalendarValue,
 };
 use chrono::{NaiveDate, NaiveDateTime, TimeDelta, TimeZone};
 
-use crate::models::{Invite, InviteMethod, InviteTime};
+use crate::models::{Invite, InviteMethod, InvitePerson, InviteStatus, InviteTime};
 
 /// A larger calendar part is no invite worth a card (a whole-calendar
 /// export, say) — it stays a plain attachment.
@@ -34,7 +36,71 @@ pub fn parse(ics: &str) -> Option<Invite> {
         title: text(event, &ICalendarProperty::Summary).unwrap_or_default(),
         time: time(&calendar.build_tz_resolver(), event),
         recurring: event.is_recurrent_or_override(),
+        organizer: event
+            .property(&ICalendarProperty::Organizer)
+            .and_then(person),
+        attendees: event
+            .properties(&ICalendarProperty::Attendee)
+            .filter(|entry| !is_room(entry))
+            .filter_map(person)
+            .collect(),
     })
+}
+
+/// An ORGANIZER or ATTENDEE; None when it carries no mail address.
+fn person(entry: &ICalendarEntry) -> Option<InvitePerson> {
+    let address = entry.values.first()?.as_text()?;
+    let email = address
+        .get(..7)
+        .filter(|scheme| scheme.eq_ignore_ascii_case("mailto:"))
+        .and_then(|_| address.get(7..))?
+        .trim();
+    if email.is_empty() {
+        return None;
+    }
+    let name = entry
+        .parameters(&ICalendarParameterName::Cn)
+        .find_map(|value| value.as_text())
+        .map(str::trim)
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case(email));
+    let status = entry
+        .parameters(&ICalendarParameterName::Partstat)
+        .find_map(|value| match value {
+            ICalendarParameterValue::Partstat(status) => Some(status),
+            _ => None,
+        });
+    Some(InvitePerson {
+        name: name.map(str::to_string),
+        email: email.to_string(),
+        status: match status {
+            Some(ICalendarParticipationStatus::Accepted) => InviteStatus::Accepted,
+            Some(ICalendarParticipationStatus::Declined) => InviteStatus::Declined,
+            Some(ICalendarParticipationStatus::Tentative) => InviteStatus::Tentative,
+            _ => InviteStatus::NeedsAction,
+        },
+        optional: entry
+            .parameters(&ICalendarParameterName::Role)
+            .any(|value| {
+                matches!(
+                    value,
+                    ICalendarParameterValue::Role(ICalendarParticipationRole::OptParticipant)
+                )
+            }),
+    })
+}
+
+/// Rooms and equipment are booked, not invited.
+fn is_room(entry: &ICalendarEntry) -> bool {
+    entry
+        .parameters(&ICalendarParameterName::Cutype)
+        .any(|value| {
+            matches!(
+                value,
+                ICalendarParameterValue::Cutype(
+                    ICalendarUserTypes::Resource | ICalendarUserTypes::Room
+                )
+            )
+        })
 }
 
 /// The one event an invite is about. A series with changed instances has
@@ -187,7 +253,7 @@ fn time(zones: &TzResolver<&str>, event: &ICalendarComponent) -> Option<InviteTi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{InviteMethod, InviteTime};
+    use crate::models::{InviteMethod, InvitePerson, InviteStatus, InviteTime};
 
     /// What Exchange sends (names and addresses made up).
     const EXCHANGE: &str = include_str!("testdata/exchange_invite.ics");
@@ -315,6 +381,78 @@ mod tests {
 
         assert_eq!(invite.title, "Weekly");
         assert_eq!(invite.method, InviteMethod::Publish);
+    }
+
+    fn person(
+        name: Option<&str>,
+        email: &str,
+        status: InviteStatus,
+        optional: bool,
+    ) -> InvitePerson {
+        InvitePerson {
+            name: name.map(str::to_string),
+            email: email.to_string(),
+            status,
+            optional,
+        }
+    }
+
+    #[test]
+    fn organizer_and_guests_come_with_names_and_answers() {
+        use InviteStatus::NeedsAction;
+        let invite = parse(&EXCHANGE.replace('\n', "\r\n")).unwrap();
+
+        assert_eq!(
+            invite.organizer,
+            Some(person(
+                Some("Sales, Example Ltd."),
+                "sales@example.com",
+                NeedsAction,
+                false
+            ))
+        );
+        assert_eq!(
+            invite.attendees,
+            [
+                person(
+                    // The name is folded across two lines.
+                    Some("Jána Šimková, Example Ltd."),
+                    "jana@example.com",
+                    NeedsAction,
+                    false
+                ),
+                person(
+                    Some("Ing. Peter Novak"),
+                    "peter@example.com",
+                    NeedsAction,
+                    false
+                ),
+                person(Some("Me Myself"), "me@example.org", NeedsAction, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn answers_are_read_and_rooms_are_not_guests() {
+        let invite = parse(&event(
+            "ATTENDEE;PARTSTAT=ACCEPTED;CN=a@example.com:MAILTO:a@example.com\n\
+             ATTENDEE;PARTSTAT=DECLINED:mailto:b@example.com\n\
+             ATTENDEE;PARTSTAT=TENTATIVE:mailto:c@example.com\n\
+             ATTENDEE;CUTYPE=RESOURCE;CN=Room 2:mailto:room2@example.com\n\
+             ATTENDEE;CN=No address:urn:uuid:1",
+        ))
+        .unwrap();
+
+        assert_eq!(
+            invite.attendees,
+            [
+                // A "name" that only repeats the address is no name.
+                person(None, "a@example.com", InviteStatus::Accepted, false),
+                person(None, "b@example.com", InviteStatus::Declined, false),
+                person(None, "c@example.com", InviteStatus::Tentative, false),
+            ]
+        );
+        assert_eq!(invite.organizer, None);
     }
 
     #[test]

@@ -850,6 +850,30 @@ pub struct Invite {
     pub time: Option<InviteTime>,
     /// Part of a repeating series.
     pub recurring: bool,
+    pub organizer: Option<InvitePerson>,
+    /// The people invited; rooms and equipment are left out. In a reply,
+    /// the one who answers.
+    pub attendees: Vec<InvitePerson>,
+}
+
+/// The organizer or one guest of an invite.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitePerson {
+    pub name: Option<String>,
+    pub email: String,
+    pub status: InviteStatus,
+    pub optional: bool,
+}
+
+/// A guest's answer (the PARTSTAT).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InviteStatus {
+    NeedsAction,
+    Accepted,
+    Declined,
+    Tentative,
 }
 
 /// What the invite asks of the reader (the iTIP METHOD).
