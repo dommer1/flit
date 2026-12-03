@@ -91,6 +91,11 @@ vi.mock("./api", () => ({
   listAccounts: vi.fn(async () => accounts),
   listAliases: vi.fn(async (): Promise<Alias[]> => []),
   listSignatures: vi.fn(async (): Promise<Signature[]> => []),
+  signaturePreview: vi.fn(async (html: string) => ({
+    html,
+    srcdoc: html,
+    blockedImages: 0,
+  })),
   listContacts: vi.fn(async (): Promise<Contact[]> => []),
   getShortcuts: vi.fn(async (): Promise<ShortcutBinding[]> => sendOnCmdEnter),
   takeComposeDraft: vi.fn(async (): Promise<OutgoingMessage | null> => null),
@@ -1279,4 +1284,69 @@ it("does not send with ⌘↩ once the send shortcut is unbound", async () => {
   });
 
   expect(api.queueSend).not.toHaveBeenCalled();
+});
+
+// --- HTML signatures ---
+
+const htmlSignature: Signature = {
+  id: 7,
+  name: "Card",
+  body: '<table><tbody><tr><td style="color:#0a7">Dominik Mery</td></tr></tbody></table>',
+  isHtml: true,
+};
+const htmlBlock = `<div class="flit-signature">${htmlSignature.body}</div>`;
+
+async function sendTo(address: string) {
+  await fireEvent.input(screen.getByLabelText("To"), {
+    target: { value: address },
+  });
+  await fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(api.queueSend).toHaveBeenCalled());
+  return vi.mocked(api.queueSend).mock.calls[0][0];
+}
+
+it("sends a default HTML signature exactly as it is stored", async () => {
+  vi.mocked(api.listAccounts).mockResolvedValueOnce(accountsWithDefaults());
+  vi.mocked(api.listSignatures).mockResolvedValueOnce([htmlSignature]);
+  render(ComposeWindow);
+  await screen.findByTitle("Signature preview");
+
+  const sent = await sendTo("bob@example.com");
+
+  expect(sent.bodyHtml).toContain(htmlBlock);
+  expect(sent.body).toContain("Dominik Mery");
+});
+
+it("takes an HTML signature out again when None is picked", async () => {
+  vi.mocked(api.listAccounts).mockResolvedValueOnce(accountsWithDefaults());
+  vi.mocked(api.listSignatures).mockResolvedValueOnce([htmlSignature]);
+  render(ComposeWindow);
+  await screen.findByTitle("Signature preview");
+
+  await fireEvent.click(screen.getByRole("button", { name: "Signature" }));
+  await fireEvent.click(screen.getByRole("button", { name: "None" }));
+
+  expect(screen.queryByTitle("Signature preview")).toBeNull();
+  const sent = await sendTo("bob@example.com");
+  expect(sent.bodyHtml ?? "").not.toContain("flit-signature");
+});
+
+it("keeps a reopened draft's HTML signature whole", async () => {
+  // Undo send hands the composed HTML back: the table must survive it.
+  vi.mocked(api.takeComposeDraft).mockResolvedValueOnce({
+    accountId: 1,
+    to: "alice@example.com",
+    subject: "Again",
+    body: "text\n\nDominik Mery",
+    bodyHtml: `<p>text</p><p></p>${htmlBlock}`,
+  });
+  render(ComposeWindow);
+  await screen.findByTitle("Signature preview");
+
+  await fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+  await waitFor(() => expect(api.queueSend).toHaveBeenCalled());
+  expect(vi.mocked(api.queueSend).mock.calls[0][0].bodyHtml).toContain(
+    htmlBlock,
+  );
 });

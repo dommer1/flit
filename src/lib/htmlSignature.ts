@@ -11,6 +11,7 @@ import { Plugin } from "@tiptap/pm/state";
 import { mount, unmount } from "svelte";
 import { htmlToPlainText } from "./richtext";
 import SignaturePreview from "./SignaturePreview.svelte";
+import type { Signature } from "./types";
 
 const NAME = "htmlSignature";
 const CLASS = "flit-signature";
@@ -21,6 +22,12 @@ const PLACEHOLDER = /<div class="flit-signature" data-signature-html="[^"]*"><\/
 /** How a signature block travels in a message body. */
 export function signatureBlock(html: string): string {
   return `<div class="${CLASS}">${html}</div>`;
+}
+
+/** What a signature puts into the compose editor. */
+export function signatureContent(signature: Signature | null): string {
+  if (!signature?.body) return "";
+  return signature.isHtml ? signatureBlock(signature.body) : signature.body;
 }
 
 /** The editor's HTML with every signature block written out — the body of

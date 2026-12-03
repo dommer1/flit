@@ -26,6 +26,7 @@
     splitComposedHtml,
   } from "./draft";
   import { formatFileSize } from "./format";
+  import { signatureContent } from "./htmlSignature";
   import { textToHtml } from "./richtext";
   import type {
     Account,
@@ -108,8 +109,9 @@
 
   /** Swap (or insert) the signature block inside the live editor. */
   function applySignature(next: Signature | null) {
-    editorRef?.swapBlock(appliedSigBody, next?.body ?? "");
-    appliedSigBody = next?.body ?? "";
+    const content = signatureContent(next);
+    editorRef?.swapBlock(appliedSigBody, content);
+    appliedSigBody = content;
     signatureId = next?.id ?? null;
   }
 
@@ -258,10 +260,10 @@
         // had — re-applying the default would stack one per reopen+save.
         const sig = draftMessageId ? null : defaultSignatureFor(accountId);
         signatureId = sig?.id ?? null;
-        appliedSigBody = sig?.body ?? "";
+        appliedSigBody = signatureContent(sig);
         const bodyPart = textToHtml(initialBody) || "<p></p>";
-        initialHtml = sig?.body
-          ? `${bodyPart}<p></p>${sig.body}`
+        initialHtml = appliedSigBody
+          ? `${bodyPart}<p></p>${appliedSigBody}`
           : bodyPart;
       }
       loaded = true;
